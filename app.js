@@ -930,10 +930,13 @@ function viewReports(){
 function notifItems(){
   const seen=getSeen();const out=[];
   kind('notification').filter(n=>(n.data.to||[]).includes(ME.email)).forEach(n=>out.push({id:n.id,at:n.data.at,who:n.created_by,html:esc(n.data.text),loop:n.data.loop,unread:!(n.data.readBy||[]).includes(ME.email),rec:true}));
-  ACT.filter(a=>lc(a.actor)!==ME.email&&!['login','logout','presence'].includes(a.action)).slice(0,300).forEach(a=>out.push({id:'a'+a.id,at:ts(a.at),who:a.actor,html:'<b>'+esc(memberName(a.actor))+'</b> '+esc(a.summary),loop:a.target_kind==='loop'?a.target_id:null,unread:ts(a.at)>seen}));
+  const srLoops=new Set([...SIGNREQ.values()].map(x=>x.loop_id));const recs=out.slice();
+  /* one client signing = one row: the e-sign function's activity entry and the signing-request row say the same thing */
+  ACT.filter(a=>lc(a.actor)!==ME.email&&!['login','logout','presence'].includes(a.action)&&!(a.action==='sign'&&a.target_kind==='loop'&&srLoops.has(a.target_id)&&!MEMBERS.some(m=>lc(m.email)===lc(a.actor)))).slice(0,300).forEach(a=>out.push({id:'a'+a.id,at:ts(a.at),who:a.actor,html:'<b>'+esc(memberName(a.actor))+'</b> '+esc(a.summary),loop:a.target_kind==='loop'?a.target_id:null,unread:ts(a.at)>seen}));
   for(const x of SIGNREQ.values()){const l=getR(x.loop_id);if(!l)continue;const docs=(x.doc_ids||[]).map(id=>({id,d:findLoopDoc(l.data,id).d})).filter(y=>y.d);const st={waiting:'waiting for an earlier step',ready:'sent',opened:'opened',signed:'signed',declined:'declined',void:'cancelled'}[x.status]||x.status;
     const dl=docs.map(y=>'<button class="nt-doc" data-a="nt-doc" data-loop="'+x.loop_id+'" data-doc="'+y.id+'">'+esc(y.d.name)+'</button>').join(', ');
     const at=ts(x.signed_at||x.opened_at||x.created_at);const theirs=['signed','declined','opened'].includes(x.status);
+    if((x.status==='signed'||x.status==='declined')&&recs.some(n=>n.loop===x.loop_id&&Math.abs(n.at-at)<10*60e3&&String(n.html).startsWith(esc(x.signer_name))))continue;
     out.push({id:'s'+x.token.slice(-10),at,who:theirs?'client: '+x.signer_name:x.created_by,
       html:x.status==='signed'?'<b>'+esc(x.signer_name)+'</b> signed '+dl:x.status==='declined'?'<b>'+esc(x.signer_name)+'</b> declined to sign '+dl+(x.decline_reason?': "'+esc(x.decline_reason)+'"':''):'<b>'+esc(memberName(x.created_by))+'</b> shared '+dl+' with <b>'+esc(x.signer_name)+'</b>'+(x.signer_email?' ('+esc(x.signer_email)+')':'')+' who needs to sign. <span class="nt-st st-'+x.status+'">Status: '+esc(st)+'</span>',
       loop:x.loop_id,unread:at>seen&&(theirs||lc(x.created_by)!==ME.email)})}
