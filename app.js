@@ -842,7 +842,7 @@ function viewTemplates(){
     const fr=getR(v.slice(3));const list=kind('doc').filter(d=>d.data.folder===fr.id).sort((a,b)=>a.data.name.localeCompare(b.data.name));
     panel='<div class="panel"><div class="panel-bar"><h2>'+esc(fr.data.name)+'</h2>'+(ro?'':'<button class="btn sm on-bar" data-a="new-doc-folder">'+I('plus','sm')+'New folder</button>')+'</div><div class="panel-body">'+
       '<div class="tile-grid" style="margin-bottom:18px"><button class="tile" data-a="lib-add-name" data-f="'+fr.id+'">'+I('templates')+'<b>Templates</b><span>Add a document name your loops can use. Attach the PDF later.</span></button><label class="tile">'+I('upload')+'<b>Drag &amp; drop files here</b><span>or click to browse. PDFs land in this folder of the shared library.</span><input type="file" accept="application/pdf,.pdf" multiple data-c="lib-upload" data-f="'+fr.id+'" id="lib-file"></label></div>'+
-      '<p class="dnd-hint">'+I('move','sm')+'<span>Drag a document onto a folder on the left to move it there.</span></p><div class="row-list">'+(list.length?list.map(x=>'<div class="row" data-drag="libdoc" data-id="'+x.id+'"><span class="grip" data-drag-handle tabindex="-1" aria-hidden="true">'+I('grip','sm')+'</span><span class="doc-ico'+(x.data.file?' has-file':'')+'">PDF</span><div class="grow"><b>'+esc(x.data.name)+'</b><div class="small muted">'+esc(x.data.provider||'eKey Real Estate')+' · '+(x.data.file?'PDF attached':'No PDF yet')+(x.created_by?' · added by '+esc(memberName(x.created_by)):'')+'</div></div><button class="req-btn '+(x.data.required?'y':'n')+'" data-a="lib-req" data-id="'+x.id+'">'+(x.data.required?'Required':'Optional')+'</button>'+(x.data.file?'<button class="btn sm ghost" data-a="open-file" data-path="'+esc(x.data.file.path)+'" aria-label="Open PDF">'+I('eye','sm')+'</button>':'')+'<button class="btn sm" data-a="lib-to-loop" data-id="'+x.id+'">Add to a loop</button>'+(isAdmin()?'<button class="btn sm ghost" data-a="lib-del" data-id="'+x.id+'" aria-label="Delete">'+I('trash','sm')+'</button>':'')+'</div>').join(''):'<p class="muted">Nothing here yet.</p>')+'</div></div></div>';
+      '<p class="dnd-hint">'+I('move','sm')+'<span>Drag a document onto a folder on the left to move it there.</span></p><div class="row-list">'+(list.length?list.map(x=>'<div class="row" data-drag="libdoc" data-id="'+x.id+'"><span class="grip" data-drag-handle tabindex="-1" aria-hidden="true">'+I('grip','sm')+'</span><span class="doc-ico'+(x.data.file?' has-file':'')+'">PDF</span><div class="grow"><button class="lib-name" data-a="lib-open" data-id="'+x.id+'">'+esc(x.data.name)+'</button><div class="small muted">'+esc(x.data.provider||'eKey Real Estate')+' · '+(x.data.file?'PDF attached':'No PDF yet')+(x.created_by?' · added by '+esc(memberName(x.created_by)):'')+'</div></div><button class="req-btn '+(x.data.required?'y':'n')+'" data-a="lib-req" data-id="'+x.id+'">'+(x.data.required?'Required':'Optional')+'</button>'+'<button class="btn sm ghost" data-a="lib-open" data-id="'+x.id+'" aria-label="Open '+esc(x.data.name)+'" title="Open and edit">'+I('eye','sm')+'</button>'+'<button class="btn sm" data-a="lib-to-loop" data-id="'+x.id+'">Add to a loop</button>'+(isAdmin()?'<button class="btn sm ghost" data-a="lib-del" data-id="'+x.id+'" aria-label="Delete">'+I('trash','sm')+'</button>':'')+'</div>').join(''):'<p class="muted">Nothing here yet.</p>')+'</div></div></div>';
   }else if(v==='tasks'){
     const tl=kind('tasklist');
     panel='<div class="panel"><div class="panel-bar"><h2>Task lists</h2></div>'+roNote+tl.map(r=>'<div class="section"><div class="section-h"><h3>'+esc(r.data.name)+'</h3>'+(ro?'':'<button class="btn sm ghost" data-a="tl-del" data-id="'+r.id+'" aria-label="Delete list">'+I('trash','sm')+'</button>')+'</div><div class="row-list">'+
@@ -1041,7 +1041,7 @@ function renderModal(){
     const bar=m.edit?'<div class="fe-bar editing"><div class="fe-add"><button class="btn sm primary" data-a="fe-menu" aria-expanded="'+(m.menu?'true':'false')+'">'+I('plus','sm')+'Add field ▾</button>'+(m.menu?'<div class="fe-menu" role="menu">'+Object.keys(FT).map(k=>'<button role="menuitem" data-a="fe-pick" data-k="'+k+'">'+fieldIcon(k)+'<span>'+FT[k].label+'</span><kbd>'+FT[k].key+'</kbd></button>').join('')+'</div>':'')+'</div>'+
         '<label class="fe-who">For<select id="fe-who" data-c="fe-who">'+'<option value="">Anyone</option>'+people.map(pid=>'<option value="'+esc(pid)+'"'+(m.who===pid?' selected':'')+'>'+esc(person(pid).name)+(roleOf(pid)?' ('+esc(roleOf(pid))+')':'')+'</option>').join('')+'</select></label>'+
         (doc.file?'<button class="btn sm ghost" data-a="fe-detect"'+(m.detecting?' disabled':'')+' title="Turn the fillable boxes already in this PDF into fields">'+I('field','sm')+(m.detecting?'Looking…':'Detect form fields')+'</button>':'')+'<span class="fe-tip">'+(m.place?'<b>'+FT[m.place].label+':</b> click the page to drop it. Esc cancels.':'Pick a field, or press S, I, T, D, N, C, R, X or W, then click the page.')+'</span><button class="btn sm" data-a="fe-done">'+I('check','sm')+'Done</button></div>'
-      :'<div class="fe-bar"><button class="btn sm" data-a="fe-edit">'+I('field','sm')+'Edit fields</button>'+(doc.file?'<div class="fe-add"><button class="btn sm" data-a="pf-menu" aria-expanded="'+(m.fmenu?'true':'false')+'">File ▾</button>'+(m.fmenu?'<div class="fe-menu" role="menu"><button role="menuitem" data-a="pf-download">'+I('download','sm')+'<span>Download PDF</span></button><button role="menuitem" data-a="pf-print">'+I('print','sm')+'<span>Print</span></button><button role="menuitem" data-a="pf-template">'+I('doc','sm')+'<span>Save to templates</span></button></div>':'')+'</div>':'')+'<span class="small muted num">'+fields.length+' field'+(fields.length===1?'':'s')+(fields.some(f=>canFill(f,doc))?' · type into the white boxes to fill them in':'')+'</span>'+(fileUrl?'<a class="btn sm ghost" href="'+esc(fileUrl)+'" target="_blank" rel="noopener">Open PDF in a new tab</a>':'')+'</div>';
+      :'<div class="fe-bar"><button class="btn sm" data-a="fe-edit">'+I('field','sm')+'Edit fields</button>'+(doc.file?'<div class="fe-add"><button class="btn sm" data-a="pf-menu" aria-expanded="'+(m.fmenu?'true':'false')+'">File ▾</button>'+(m.fmenu?'<div class="fe-menu" role="menu"><button role="menuitem" data-a="pf-download">'+I('download','sm')+'<span>Download PDF</span></button><button role="menuitem" data-a="pf-print">'+I('print','sm')+'<span>Print</span></button><button role="menuitem" data-a="pf-template">'+I('doc','sm')+'<span>Save to templates</span></button></div>':'')+'</div>':'')+'<span class="small muted num">'+fields.length+' field'+(fields.length===1?'':'s')+(fields.some(f=>canFill(f,doc))?' · type into the white boxes to fill them in':'')+'</span>'+'</div>';
     const pagesHTML=pages===null?'<div class="paper"><p class="muted">Loading PDF…</p></div>':pages==='error'?'<div class="paper"><p class="muted">This PDF could not be shown here.</p>'+(fileUrl?'<a class="btn sm" href="'+esc(fileUrl)+'" target="_blank" rel="noopener">Open it in a new tab</a>':'')+'</div>':
       '<div class="pages'+(m.edit?' editing':'')+(m.place?' placing':'')+'" id="pages">'+pages.map((pg,i)=>'<div class="page'+(pg.ratio?' pdf-page':'')+'" data-page="'+i+'"'+(pg.ratio?' style="aspect-ratio:'+pg.ratio.toFixed(4)+'"':'')+'>'+pg.html+'<div class="field-layer">'+fields.filter(f=>(f.page||0)===i).map(f=>fieldHTML(f,doc,l,m)).join('')+'</div></div>').join('')+'</div>';
     const signers=doc.route.filter(r=>r.perm!=='View Only');const pend=signers.filter(r=>!doc.signed.includes(r.pid));const minStep=pend.length?Math.min(...pend.map(r=>r.step)):99;
@@ -1057,6 +1057,34 @@ function renderModal(){
       '<div class="side-card"><h3>PDF</h3>'+(doc.file?'<span class="small">'+esc(doc.file.name)+'</span>':'<span class="small muted">Placeholder. No PDF attached yet.</span>')+'<label class="btn sm" style="position:relative;overflow:hidden">'+I('upload','sm')+(doc.file?'Replace PDF':'Attach PDF')+'<input type="file" accept="application/pdf,.pdf" data-c="doc-file" style="position:absolute;inset:0;opacity:0;cursor:pointer"></label></div>'+
       '<div class="side-card"><h3>Actions</h3>'+(doc.status!=='Signed'?'<button class="btn sm" data-a="doc-share">'+I('send','sm')+'Share</button>':'')+'<button class="btn sm" data-a="doc-req">Mark '+(doc.required?'optional':'required')+'</button><button class="btn sm danger" data-a="doc-delete">'+I('trash','sm')+'Remove from loop</button></div>')+'</div>';
     h=shell(doc.name,bar+'<div class="viewer">'+'<div class="viewer-main">'+pagesHTML+'</div>'+side+'</div>','',true);
+  }
+  if(m.type==='libdoc'){
+    const t=docFor(m);if(!t.r){ui.modal=null;return renderModal()}
+    const doc=t.doc;const fields=m.fields||(m.fields=clone(doc.fields||[]));const pages=doc.file?docPages(doc,LIB_L,m):[];
+    const admin=isAdmin();
+    const fmenu=m.fmenu?'<div class="fe-menu ld-menu" role="menu"><button role="menuitem" data-a="ld-save">'+I('check','sm')+'<span>Save</span><kbd>Ctrl+Shift+S</kbd></button>'+(doc.file?'<button role="menuitem" data-a="pf-print">'+I('print','sm')+'<span>Print</span></button><button role="menuitem" data-a="pf-download">'+I('download','sm')+'<span>Download</span></button>':'')+
+      '<label role="menuitem" class="ld-file">'+I('upload','sm')+'<span>'+(doc.file?'Replace PDF':'Upload PDF')+'</span><input type="file" accept="application/pdf,.pdf" data-c="ld-file"></label><button role="menuitem" data-a="ld-rename">'+I('pen','sm')+'<span>Rename</span></button>'+
+      (doc.file?'<button role="menuitem" data-a="fe-detect"'+(m.detecting?' disabled':'')+'>'+I('field','sm')+'<span>'+(m.detecting?'Looking…':'Detect form fields')+'</span></button>':'')+
+      '<button role="menuitem" data-a="ld-clear"'+(fields.length?'':' disabled')+'>'+I('reset','sm')+'<span>Remove all fields</span></button>'+(admin?'<button role="menuitem" class="danger" data-a="ld-delete">'+I('trash','sm')+'<span>Delete from library</span></button>':'')+'</div>':'';
+    const amenu=m.amenu?'<div class="fe-menu ld-menu" role="menu">'+Object.keys(FT).map(k=>'<button role="menuitem" data-a="fe-pick" data-k="'+k+'">'+fieldIcon(k)+'<span>Add '+FT[k].label.toLowerCase()+'</span><kbd>'+FT[k].key+'</kbd></button>').join('')+'</div>':'';
+    const dirty=m.ops&&(m.ops.placed+m.ops.moved+m.ops.resized+m.ops.removed+m.ops.changed)>0;
+    const bar='<header class="ld-bar"><button class="ld-back" data-a="ld-back" aria-label="Back to templates">'+I('arrow')+'</button><h2 class="ld-title" title="'+esc(doc.name)+'">'+esc(doc.name)+'</h2>'+
+      '<div class="ld-tools"><div class="fe-add"><button class="ld-btn" data-a="ld-fmenu" aria-haspopup="menu" aria-expanded="'+(m.fmenu?'true':'false')+'">File <span aria-hidden="true">▾</span></button>'+fmenu+'</div>'+
+      '<div class="fe-add"><button class="ld-btn" data-a="ld-amenu" aria-haspopup="menu" aria-expanded="'+(m.amenu?'true':'false')+'"'+(doc.file?'':' disabled')+'>Add <span aria-hidden="true">▾</span></button>'+amenu+'</div>'+
+      '<button class="ld-btn" data-a="ld-save">'+(dirty?'Save':m.savedAt?'Saved':'Save')+'</button><button class="ld-btn ld-primary" data-a="ld-to-loop">Add to loop</button></div></header>';
+    const selF=m.sel&&fields.find(f=>f.id===m.sel);
+    const insp=selF?'<aside class="ld-insp" aria-label="Field settings"><div class="ld-insp-h">'+fieldIcon(selF.type)+'<b>'+FT[selF.type].label+'</b><button class="x-btn" data-a="ld-unsel" aria-label="Close field settings">×</button></div>'+
+      (['text','name'].includes(selF.type)?'<label class="f">Prefilled text<input type="text" id="fe-f-val" data-c="fe-f-val" value="'+esc(selF.value||'')+'" placeholder="'+(selF.type==='name'?'Uses the signer\'s name':'Optional')+'"></label>':'')+
+      (['check','radio'].includes(selF.type)?'<label class="chk"><input type="checkbox" class="cb" id="fe-f-on" data-c="fe-f-on"'+(selF.value?' checked':'')+'><span class="small">Checked</span></label>':'')+
+      '<label class="chk"><input type="checkbox" class="cb" id="fe-f-req" data-c="fe-f-req"'+(selF.required!==false?' checked':'')+'><span class="small">Required</span></label><p class="small muted">Drag to move. Drag the corner to resize. When this form is added to a loop, you pick who signs each box.</p><button class="btn sm danger" data-a="fe-del">'+I('trash','sm')+'Delete field</button></aside>':'';
+    const tip=m.place?'<b>'+FT[m.place].label+':</b> click the page to drop it. Esc cancels.':(doc.file?(fields.length?fields.length+' field'+(fields.length===1?'':'s')+' · drag to move, corner to resize':'Use Add to put signature, initial, text, date and other boxes on the form.'):'');
+    let body;
+    if(!doc.file)body='<div class="ld-empty">'+I('doc')+'<b>No PDF attached yet</b><span class="small muted">Upload the form to view and edit it here.</span><label class="btn primary" style="position:relative;overflow:hidden">'+I('upload','sm')+'Upload PDF<input type="file" accept="application/pdf,.pdf" data-c="ld-file" style="position:absolute;inset:0;opacity:0;cursor:pointer"></label></div>';
+    else if(pages===null)body='<div class="ld-loading"><span class="spin" aria-hidden="true"></span>Loading '+esc(doc.name)+'…</div>';
+    else if(pages==='error')body='<div class="ld-empty"><b>This PDF could not be shown.</b><span class="small muted">Try File, then Replace PDF.</span></div>';
+    else body='<div class="pages editing'+(m.place?' placing':'')+'" id="pages">'+pages.map((pg,i)=>'<div class="ld-pagewrap"><div class="page pdf-page" data-page="'+i+'" style="aspect-ratio:'+pg.ratio.toFixed(4)+'">'+pg.html+'<div class="field-layer">'+fields.filter(f=>(f.page||0)===i).map(f=>fieldHTML(f,doc,LIB_L,m)).join('')+'</div></div><span class="ld-pno num" aria-label="Page '+(i+1)+'">'+(i+1)+'</span></div>').join('')+'</div>';
+    h='<div class="scrim full" data-a="modal-scrim" data-locked="1"><div class="modal docfull" role="dialog" aria-modal="true" aria-label="'+esc(doc.name)+'">'+bar+'<div class="modal-b ld-body">'+body+'</div>'+insp+
+      '<footer class="ld-foot"><span class="ld-tip">'+tip+'</span><span class="ld-keys"><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd> save document</span></footer></div></div>';
   }
   if(m.type==='adopt'){
     const c=person(m.pid);
@@ -1107,7 +1135,7 @@ function render(){
   app.innerHTML=header(r)+'<main>'+main+'</main>';
   {const old=document.getElementById('drawer-root');if(old)old.parentNode.removeChild(old);if(r.name==='loops'&&ui.ldrawer){const d=document.createElement('div');d.id='drawer-root';d.innerHTML=filterDrawer();document.body.appendChild(d)}}
   if(aid&&!ui.modal){const el=document.getElementById(aid);if(el&&el.tagName==='INPUT'&&!['checkbox','file','date'].includes(el.type)){el.focus();try{if(pos!=null)el.setSelectionRange(pos,pos)}catch(e){}}}
-  if(ui.modal&&ui.modal.type==='doc'&&!document.querySelector('#modal-root input:focus'))renderModal();
+  if(isDocModal(ui.modal)&&!document.querySelector('#modal-root input:focus'))renderModal();
 }
 
 /* ================= actions ================= */
@@ -1120,6 +1148,14 @@ function openShare(loopId,docIds){
 }
 const fileToDataURL=f=>new Promise((res,rej)=>{const fr=new FileReader();fr.onload=()=>res(fr.result);fr.onerror=rej;fr.readAsDataURL(f)});
 function shrinkImage(url,w){return new Promise(res=>{const img=new Image();img.onload=()=>{const W=Math.min(w||900,img.width),H=Math.round(img.height*W/img.width);const c=document.createElement('canvas');c.width=W;c.height=H;c.getContext('2d').drawImage(img,0,0,W,H);try{res(c.toDataURL('image/jpeg',.8))}catch(e){res(url)}};img.onerror=()=>res(url);img.src=url})}
+const LIB_L={people:[],details:{},name:'Templates',address:'',mls:''};
+const isDocModal=m=>!!m&&(m.type==='doc'||m.type==='libdoc');
+/* the doc being viewed: a loop doc, or a library doc shown as one (defaults filled in) */
+function docFor(m){
+  if(m.type==='libdoc'){const r=getR(m.lib);if(!r)return{};return{r,l:LIB_L,doc:Object.assign({id:r.id,route:[],signed:[],signedAt:{},status:'Draft',pages:1,required:false},r.data,{id:r.id}),lib:true,
+    save:(fn,summary)=>mutate(r.id,x=>fn(x),{action:'doc',summary})}}
+  const r=getR(m.loop);if(!r)return{};const d=findLoopDoc(r.data,m.doc).d;
+  return{r,l:r.data,doc:d,save:(fn,summary)=>mutate(r.id,x=>{const t=findLoopDoc(x,m.doc).d;if(!t)return false;return fn(t)},{action:'doc',summary})}}
 const findLoopDoc=(l,docId)=>{for(const f of l.folders){const d=f.docs.find(x=>x.id===docId);if(d)return{f,d}}return{}};
 function stageNotify(loop,stage,text){
   const s=stage||{notify:[]};const to=[];
@@ -1195,9 +1231,9 @@ const A={
   'fill-toggle':async el=>{const m=ui.modal;const r=getR(m.loop);const {d}=findLoopDoc(r.data,m.doc);const f=d&&(d.fields||[]).find(x=>x.id===el.dataset.fid);if(!f)return;
     if(f.type==='radio'&&!f.value&&f.src){const grp=f.src;await mutate(r.id,x=>{const t=findLoopDoc(x,m.doc).d;(t.fields||[]).forEach(g=>{if(g.type==='radio'&&g.src===grp)g.value=g.id===f.id})},{action:'doc',summary:'chose an option for "'+grp+'" on "'+d.name+'"'});renderModal();return}
     await setFieldValue(m.loop,m.doc,f.id,!f.value);renderModal()},
-  'pf-download':async()=>{const m=ui.modal;m.fmenu=false;renderModal();const doc=findLoopDoc(getR(m.loop).data,m.doc).d;toast('Preparing the PDF…');
-    try{const blob=await buildPdf(doc);const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=doc.name.replace(/[\\/:*?"<>|]+/g,'-')+'.pdf';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000);toast('Downloaded '+a.download);logAct('doc','downloaded "'+doc.name+'"',{kind:'loop',id:m.loop},null)}catch(e){console.warn(e);toast('Could not build the PDF: '+(e.message||e))}},
-  'pf-print':async()=>{const m=ui.modal;m.fmenu=false;renderModal();const doc=findLoopDoc(getR(m.loop).data,m.doc).d;toast('Preparing to print…');
+  'pf-download':async()=>{const m=ui.modal;m.fmenu=false;m.amenu=false;if(m.type==='libdoc')await flushFields(m);renderModal();const doc=docFor(m).doc;toast('Preparing the PDF…');
+    try{const blob=await buildPdf(doc);const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=doc.name.replace(/[\\/:*?"<>|]+/g,'-')+'.pdf';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000);toast('Downloaded '+a.download);logAct('doc','downloaded "'+doc.name+'"',m.type==='libdoc'?{kind:'doc',id:m.lib}:{kind:'loop',id:m.loop},null)}catch(e){console.warn(e);toast('Could not build the PDF: '+(e.message||e))}},
+  'pf-print':async()=>{const m=ui.modal;m.fmenu=false;m.amenu=false;if(m.type==='libdoc')await flushFields(m);renderModal();const doc=docFor(m).doc;toast('Preparing to print…');
     try{const blob=await buildPdf(doc);const url=URL.createObjectURL(blob);const fr=document.createElement('iframe');fr.style.cssText='position:fixed;right:0;bottom:0;width:0;height:0;border:0';fr.src=url;document.body.appendChild(fr);
       fr.onload=()=>{try{fr.contentWindow.focus();fr.contentWindow.print()}catch(e){window.open(url,'_blank')}setTimeout(()=>{fr.remove();URL.revokeObjectURL(url)},120000)}}catch(e){console.warn(e);toast('Could not build the PDF: '+(e.message||e))}},
   'pf-template':async()=>{const m=ui.modal;m.fmenu=false;renderModal();const doc=findLoopDoc(getR(m.loop).data,m.doc).d;const folders=kind('doc_folder');
@@ -1205,7 +1241,7 @@ const A={
       const fields=(doc.fields||[]).filter(f=>!f.flat).map(f=>Object.assign({},f,{id:rid('fld'),who:''}));
       await create('doc',{name,folder:(folders.find(f=>f.data.system)||folders[0]||{}).id||'',required:!!doc.required,provider:'eKey Real Estate',file:doc.file,fields,added:Date.now()},'saved "'+name+'" to the document library, with '+fields.length+' field'+(fields.length===1?'':'s'),'doc');
       toast('Saved "'+name+'" to Templates › Documents');ui.modal={type:'doc',loop:m.loop,doc:m.doc};renderModal()}})},
-  'fe-pick':el=>{startPlacing(el.dataset.k)},
+  'fe-pick':el=>{if(ui.modal)ui.modal.amenu=false;startPlacing(el.dataset.k)},
   'fe-del':()=>{deleteSelectedField()},
   'open-submit':el=>{const r=getR(el.dataset.id);const l=r.data;const fs=l.folders.filter(f=>f.docs.length&&!f.docs.every(x=>x.review==='Approved'));const wf=(fs[0]&&fs[0].workflow)||(kind('workflow')[0]||{}).id||'';ui.modal={type:'submit',loop:r.id,folders:fs.map(f=>f.id),wf,note:''};renderModal()},
   'sub-send':async()=>{const m=ui.modal;const r=getR(m.loop);const wf=getR(m.wf);if(!wf)return;const def=wf.data.stages.find(s=>s.isDefault)||wf.data.stages[0];
@@ -1286,9 +1322,19 @@ const A={
   'lib-add-name':el=>promptBox({title:'Add a document',label:'Document name',yes:'Add',extra:'<label class="chk" style="margin-top:12px"><input type="checkbox" class="cb" name="required" id="prompt-req" checked><span>Required</span></label>',then:(v,data)=>create('doc',{name:v,folder:el.dataset.f,required:!!data.required,provider:'eKey Real Estate',added:Date.now()},'added "'+v+'" to the document library','doc')}),
   'lib-req':el=>{const r=getR(el.dataset.id);mutate(r.id,d=>{d.required=!d.required},{action:'doc',summary:'marked library document "'+r.data.name+'" as '+(r.data.required?'optional':'required')})},
   'lib-del':el=>{const r=getR(el.dataset.id);confirmBox('Delete document','Delete "'+r.data.name+'" from the library? Loops that already use it keep their copy.','Delete',()=>removeRec(r.id,'deleted "'+r.data.name+'" from the document library'))},
+  'lib-open':el=>{const x=getR(el.dataset.id);if(!x)return;ui.modal={type:'libdoc',lib:x.id,doc:x.id,edit:true,fields:clone(x.data.fields||[]),ops:newOps(),sel:null,place:null,who:''};renderModal()},
+  'ld-back':async()=>{const m=ui.modal;await flushFields(m);removeGhost();ui.modal=null;renderModal()},
+  'ld-fmenu':()=>{const m=ui.modal;m.fmenu=!m.fmenu;m.amenu=false;renderModal()},
+  'ld-amenu':()=>{const m=ui.modal;m.amenu=!m.amenu;m.fmenu=false;renderModal()},
+  'ld-unsel':()=>{ui.modal.sel=null;renderModal()},
+  'ld-save':async()=>{const m=ui.modal;{const ae=document.activeElement;if(ae&&ae.matches&&ae.matches('#modal-root input'))ae.blur()}m.fmenu=false;const n=m.ops.placed+m.ops.moved+m.ops.resized+m.ops.removed+m.ops.changed;await flushFields(m);m.savedAt=Date.now();renderModal();toast(n?'Saved':'Everything is saved');SND.play('success')},
+  'ld-to-loop':async()=>{const m=ui.modal;await flushFields(m);removeGhost();const x=getR(m.lib);ui.modal={type:'pick-loop',lib:x.id,name:x.data.name,sel:null,back:m.lib};renderModal()},
+  'ld-rename':()=>{const m=ui.modal;const x=getR(m.lib);promptBox({title:'Rename document',label:'Document name',value:x.data.name,yes:'Rename',then:async v=>{const name=String(v||'').trim();if(name&&name!==x.data.name)await mutate(x.id,d=>{d.name=name},{action:'doc',summary:'renamed library document "'+x.data.name+'" to "'+name+'"'});A['lib-open']({dataset:{id:x.id}})}})},
+  'ld-clear':()=>{const m=ui.modal;if(!m.fields.length)return;m.fmenu=false;const n=m.fields.length;m.fields=[];m.sel=null;m.ops.removed+=n;queueFieldSave();renderModal();toast('Removed '+n+' field'+(n===1?'':'s'))},
+  'ld-delete':()=>{const m=ui.modal;const x=getR(m.lib);confirmBox('Delete document','Delete "'+x.data.name+'" from the library? Loops that already use it keep their copy.','Delete',()=>removeRec(x.id,'deleted "'+x.data.name+'" from the document library'))},
   'lib-to-loop':el=>{const x=getR(el.dataset.id);ui.modal={type:'pick-loop',lib:x.id,name:x.data.name,sel:null};renderModal()},
   'pl-pick':el=>{ui.modal.sel=el.dataset.id;renderModal()},
-  'pl-add':async()=>{const m=ui.modal;const r=getR(m.sel);const x=getR(m.lib);ui.modal=null;renderModal();await mutate(r.id,d=>{d.folders[0].docs.push({id:rid('doc'),name:x.data.name,required:!!x.data.required,status:'Draft',review:null,route:[],signed:[],signedAt:{},file:x.data.file||null,fields:(x.data.fields||[]).map(f=>Object.assign({},f,{id:rid('fld')})),pages:3,updated:Date.now()})},{action:'doc',summary:'added "'+x.data.name+'" to "'+r.data.name+'"'});toast('Added to '+r.data.name)},
+  'pl-add':async()=>{const m=ui.modal;const r=getR(m.sel);const x=getR(m.lib);ui.modal=m.back&&getR(m.back)?{type:'libdoc',lib:m.back,doc:m.back,edit:true,fields:clone(x.data.fields||[]),ops:newOps(),sel:null,place:null,who:''}:null;renderModal();await mutate(r.id,d=>{d.folders[0].docs.push({id:rid('doc'),name:x.data.name,required:!!x.data.required,status:'Draft',review:null,route:[],signed:[],signedAt:{},file:x.data.file||null,fields:(x.data.fields||[]).map(f=>Object.assign({},f,{id:rid('fld')})),pages:3,updated:Date.now()})},{action:'doc',summary:'added "'+x.data.name+'" to "'+r.data.name+'"'});toast('Added to '+r.data.name)},
   'open-file':async el=>{const u=await D.fileUrl(el.dataset.path);if(u){const a=document.createElement('a');a.href=u;a.target='_blank';a.rel='noopener';document.body.appendChild(a);a.click();a.remove()}else toast('Could not open the file.')},
   'tl-del':el=>{const r=getR(el.dataset.id);confirmBox('Delete task list','Delete "'+r.data.name+'"?','Delete',async()=>{await removeRec(r.id,'deleted task list "'+r.data.name+'"');kind('loop_template').filter(t=>t.data.taskLists.includes(r.id)).forEach(t=>mutate(t.id,d=>{d.taskLists=d.taskLists.filter(x=>x!==r.id)},false))})},
   'tl-rm-item':el=>{const r=getR(el.dataset.id);const it=r.data.items.find(x=>x.id===el.dataset.k);mutate(r.id,d=>{d.items=d.items.filter(x=>x.id!==el.dataset.k)},{action:'template',summary:'removed "'+it.title+'" from task list "'+r.data.name+'"'})},
@@ -1347,6 +1393,10 @@ document.addEventListener('click',e=>{
   fn(el,e);
 });
 document.addEventListener('keydown',e=>{
+  if(ui.modal&&ui.modal.type==='libdoc'){const m=ui.modal;
+    if((e.ctrlKey||e.metaKey)&&e.shiftKey&&e.key.toLowerCase()==='s'){e.preventDefault();A['ld-save']();return}
+    if(e.key==='Escape'&&(m.fmenu||m.amenu)){e.preventDefault();m.fmenu=m.amenu=false;renderModal();return}
+    if(e.key==='Escape'){e.preventDefault();const ae=document.activeElement;if(ae&&ae.matches&&ae.matches('#modal-root input,#modal-root select'))ae.blur();if(m.place||m.sel){m.place=null;m.sel=null;removeGhost();renderModal()}else A['ld-back']();return}}
   if(fieldKey(e)||handleKeyMove(e))return;
   if(e.key==='Escape'){if(ui.modal&&ui.modal.forced)return;if(ui.modal)closeModal();else if(ui.pop){ui.pop=null;renderHeaderOnly()}else if(ui.ldrawer){ui.ldrawer=false;render()}}
   if(e.key==='Enter'&&e.target.matches&&e.target.matches('tr[data-a]'))A[e.target.dataset.a](e.target,e);
@@ -1388,6 +1438,9 @@ const C={
   'share-perm':el=>{ui.modal.perm[el.dataset.id]=el.value},
   'doc-sel':el=>{const lp=el.dataset.loop;if(!ui.docSel||ui.docSel.loop!==lp)ui.docSel={loop:lp,ids:[]};ui.docSel.ids=el.checked?ui.docSel.ids.concat(el.dataset.id):ui.docSel.ids.filter(x=>x!==el.dataset.id);render()},
   'fe-who':el=>{ui.modal.who=el.value},
+  'ld-file':async el=>{const m=ui.modal;const x=getR(m.lib);const f=el.files[0];if(!f||!x)return;m.fmenu=false;renderModal();toast('Uploading…');const u=await uploadPdf(f,'library');if(!u)return;
+    const had=!!x.data.file;await mutate(x.id,d=>{d.file=u;if(had)d.fields=[]},{action:'doc',summary:(had?'replaced the PDF of':'attached a PDF to')+' library document "'+x.data.name+'"'});
+    if(ui.modal===m){m.fields=had?[]:m.fields;m.ops=newOps();renderModal()}toast(had?'PDF replaced':'PDF attached');SND.play('success')},
   'fill-val':el=>{const m=ui.modal;if(m&&m.type==='doc')setFieldValue(m.loop,m.doc,el.dataset.fid,el.value)},
   'fe-f-who':el=>{const f=selField();if(!f)return;f.who=el.value;f.name=FT[f.type].label+(f.who?' for '+person(f.who).name:'');ui.modal.ops.changed++;queueFieldSave();renderModal()},
   'fe-f-val':el=>{const f=selField();if(!f)return;f.value=el.value;ui.modal.ops.changed++;queueFieldSave();renderModal()},
@@ -1585,7 +1638,7 @@ async function dropPdfsInFolder(loopId,folderId,files){
   await mutate(r.id,d=>{const f=d.folders.find(x=>x.id===folderId)||d.folders[0];ups.forEach(u=>f.docs.push({id:rid('doc'),name:u.name.replace(/\.pdf$/i,''),required:false,status:'Draft',review:null,route:[],signed:[],signedAt:{},file:u,fields:[],pages:1,updated:Date.now()}))},{action:'doc',summary:'uploaded '+ups.map(u=>'"'+u.name+'"').join(', ')+' to '+fname+' in "'+r.data.name+'"'});
   toast(ups.length+' PDF'+(ups.length>1?'s':'')+' added to '+fname);
 }
-function closeModal(){const m=ui.modal;if(m&&m.type==='doc'&&m.edit)flushFields(m);removeGhost();ui.modal=null;renderModal()}
+function closeModal(){const m=ui.modal;if(isDocModal(m)&&m.edit)flushFields(m);removeGhost();ui.modal=null;renderModal()}
 
 /* ================= PDF pages and fields ================= */
 const FT={
@@ -1615,7 +1668,7 @@ function loadPdfPages(path){
 function docPages(doc,l,m){
   if(!doc.file)return [{html:paperHTML(doc,l),ratio:null}];
   const c=pdfCache[doc.file.path];
-  if(!c||(!c.pages&&!c.error)){loadPdfPages(doc.file.path).then(()=>{if(ui.modal&&ui.modal.type==='doc'&&ui.modal.doc===doc.id)renderModal()});return null}
+  if(!c||(!c.pages&&!c.error)){loadPdfPages(doc.file.path).then(()=>{if(isDocModal(ui.modal)&&ui.modal.doc===doc.id)renderModal()});return null}
   if(c.error)return 'error';
   return c.pages.map((p,i)=>({html:'<img class="pdf-img" src="'+p.url+'" alt="Page '+(i+1)+' of '+esc(doc.name)+'" draggable="false">',ratio:p.w/p.h}));
 }
@@ -1660,7 +1713,7 @@ async function fileBytes(path){const url=signedUrlCache[path]||await D.fileUrl(p
 async function buildPdf(doc){const {PDFLib,Stamp}=await pdfTools();const bytes=await fileBytes(doc.file.path);
   const fs=(doc.fields||[]).filter(f=>!f.flat&&(f.type==='white'||f.type==='strike'||(['text','name','check','radio'].includes(f.type)&&f.value)));
   const out=await Stamp.stamp(PDFLib,bytes,fs,{dropForm:(doc.fields||[]).some(f=>f.src)});return new Blob([out],{type:'application/pdf'})}
-async function detectFormFields(){const m=ui.modal;if(!m||!m.edit)return;const l=getR(m.loop).data;const doc=findLoopDoc(l,m.doc).d;if(!doc||!doc.file)return;
+async function detectFormFields(){const m=ui.modal;if(!m||!m.edit)return;const doc=docFor(m).doc;if(!doc||!doc.file)return;
   m.detecting=true;renderModal();let added=0,seen=0;
   try{const lib=await pdfLib();const url=signedUrlCache[doc.file.path]||await D.fileUrl(doc.file.path);const pdf=await lib.getDocument({url}).promise;const rnd=v=>Math.round(v*10000)/10000;
     for(let i=1;i<=Math.min(pdf.numPages,60);i++){const pg=await pdf.getPage(i);const vp=pg.getViewport({scale:1});const anns=await pg.getAnnotations();
@@ -1679,9 +1732,11 @@ async function detectFormFields(){const m=ui.modal;if(!m||!m.edit)return;const l
 const selField=()=>{const m=ui.modal;return m&&m.fields&&m.fields.find(f=>f.id===m.sel)};
 function queueFieldSave(){clearTimeout(ui.fieldTimer);const m=ui.modal;ui.fieldTimer=setTimeout(()=>flushFields(m),900)}
 async function flushFields(m){
-  clearTimeout(ui.fieldTimer);if(!m||m.type!=='doc'||!m.fields||!m.ops)return;
+  clearTimeout(ui.fieldTimer);if(!isDocModal(m)||!m.fields||!m.ops)return;
   const o=m.ops;const n=o.placed+o.moved+o.resized+o.removed+o.changed;if(!n)return;m.ops=newOps();
-  const r=getR(m.loop);if(!r)return;const {d}=findLoopDoc(r.data,m.doc);if(!d)return;const fields=clone(m.fields);
+  const fields=clone(m.fields);const parts0=[['placed',o.placed],['moved',o.moved],['resized',o.resized],['changed',o.changed],['removed',o.removed]].filter(x=>x[1]).map(x=>x[0]+' '+x[1]);
+  if(m.type==='libdoc'){const t=docFor(m);if(!t.r)return;m.savedAt=Date.now();await t.save(x=>{x.fields=fields},'edited fields on "'+t.doc.name+'" in the document library ('+parts0.join(', ')+')');if(ui.modal===m)renderModal();return}
+  const r=getR(m.loop);if(!r)return;const {d}=findLoopDoc(r.data,m.doc);if(!d)return;
   const parts=[['placed',o.placed],['moved',o.moved],['resized',o.resized],['changed',o.changed],['removed',o.removed]].filter(x=>x[1]).map(x=>x[0]+' '+x[1]);
   await mutate(r.id,x=>{const t=findLoopDoc(x,m.doc).d;if(!t)return false;t.fields=fields},{action:'doc',summary:'edited fields on "'+d.name+'" ('+parts.join(', ')+') in "'+r.data.name+'"'});
 }
@@ -1698,13 +1753,13 @@ function placeField(pg,e){
 }
 function deleteSelectedField(){const m=ui.modal;if(!m||!m.sel)return;m.fields=m.fields.filter(f=>f.id!==m.sel);m.sel=null;m.ops.removed++;queueFieldSave();renderModal()}
 function fieldClick(e){
-  const m=ui.modal;if(!m||m.type!=='doc'||!m.edit)return false;
+  const m=ui.modal;if(!m||!isDocModal(m)||!m.edit)return false;
   if(m.place){const pg=e.target.closest('#pages .page');if(pg){e.preventDefault();placeField(pg,e);return true}return false}
   if(m.sel&&e.target.closest('#pages .page')&&!e.target.closest('.fld')){m.sel=null;renderModal();return true}
   return false;
 }
 function fieldKey(e){
-  const m=ui.modal;if(!m||m.type!=='doc'||!m.edit)return false;
+  const m=ui.modal;if(!m||!isDocModal(m)||!m.edit)return false;
   if(e.target.matches&&e.target.matches('input,textarea,select'))return false;
   if(e.key==='Escape'&&(m.place||m.menu||m.sel)){e.preventDefault();m.place=null;m.menu=false;m.sel=null;removeGhost();renderModal();return true}
   if((e.key==='Delete'||e.key==='Backspace')&&m.sel){e.preventDefault();deleteSelectedField();return true}
@@ -1713,7 +1768,7 @@ function fieldKey(e){
 }
 /* move a field by dragging it, resize from its bottom-right corner */
 document.addEventListener('pointerdown',e=>{
-  const m=ui.modal;if(!m||m.type!=='doc'||!m.edit||m.place||e.button>0)return;
+  const m=ui.modal;if(!isDocModal(m)||!m.edit||m.place||e.button>0)return;
   const fe=e.target.closest&&e.target.closest('#pages .fld');if(!fe)return;
   const f=m.fields.find(x=>x.id===fe.dataset.fid);if(!f)return;
   e.preventDefault();
