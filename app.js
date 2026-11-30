@@ -88,6 +88,8 @@ const P={
   plus:'<path d="M12 5v14M5 12h14"/>',
   search:'<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/>',
   folder:'<path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/>',
+  download:'<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>',
+  print:'<path d="M7 9V3h10v6M7 17H5a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2"/><rect x="7" y="14" width="10" height="7" rx="1"/>',
   doc:'<path d="M7 3h7l5 5v12a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M14 3v5h5"/>',
   send:'<path d="m4 12 16-8-6 16-2.5-6.5z"/>',
   check:'<path d="m5 12.5 4.5 4.5L19 7.5"/>',
@@ -113,6 +115,7 @@ const P={
   workflow:'<rect x="3" y="4" width="6" height="5" rx="1.5"/><rect x="15" y="4" width="6" height="5" rx="1.5"/><rect x="9" y="15" width="6" height="5" rx="1.5"/><path d="M6 9v2.5a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V9M12 12.5V15"/>',
   clause:'<path d="M5 5h14M5 9.5h14M5 14h9"/><path d="m14 19 2 2 4-4"/>',
   reset:'<path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3"/><path d="M4.5 4.5v4h4"/>',
+  filter:'<path d="M4 5h16l-6 7.5V19l-4 1.5v-8z"/>',
   info:'<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5M12 7.8v.2"/>',
   arrow:'<path d="M15 5 8 12l7 7"/>',
   logout:'<path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4"/><path d="M10 16l-4-4 4-4M6 12h10"/>',
@@ -145,18 +148,19 @@ function scene(i){
 /* ================= state ================= */
 const R=new Map();           // id -> {id,kind,data,version,updated_by,updated_at,created_by,created_at}
 let ACT=[];                  // activity, newest first
-let MEMBERS=[];              // team list
+let MEMBERS=[];
+let SIGNREQ=new Map();       // e-sign requests by token              // team list
 let ONLINE={};               // email -> last seen
 let ME=null;                 // {email, display_name, role, can_review}
 let D=null;                  // driver
 const signedUrlCache={};
-const ui={screen:'loading',pop:null,modal:null,tab:'documents',lf:'all',lq:'',ls:'created',lview:'grid',tv:'assigned',pv:'providers',pq:'',tpl:'loops',actFilter:'all',actWho:'all',draft:null,authErr:'',authBusy:false,authMode:'login',recovery:false,live:'connecting'};
+const ui={screen:'loading',pop:null,modal:null,tab:'documents',lf:'all',lq:'',ls:'created',lview:'grid',ldir:'desc',lfx:{arch:'hide',types:[],stages:[]},ldrawer:false,tv:'assigned',pv:'providers',pq:'',tpl:'loops',actFilter:'all',actWho:'all',draft:null,authErr:'',authBusy:false,authMode:'login',recovery:false,live:'connecting'};
 
 const kind=k=>[...R.values()].filter(r=>r.kind===k);
 const loops=()=>kind('loop');
 const getR=id=>R.get(id);
 const member=email=>MEMBERS.find(m=>lc(m.email)===lc(email));
-const memberName=email=>{const m=member(email);return m?m.display_name:(email||'Someone')};
+const memberName=email=>{const m=member(email);if(m)return m.display_name;if(!email)return 'Someone';if(String(email).startsWith('client: '))return String(email).slice(8);const c=kind('contact').find(r=>r.data.email&&lc(r.data.email)===lc(email));return c?c.data.name:email};
 const isAdmin=()=>ME&&ME.role==='admin';
 const canReview=()=>ME&&(ME.role==='admin'||ME.can_review);
 function person(pid){
@@ -202,7 +206,11 @@ function demoDriver(){
     async fileUrl(path){if(signedUrlCache[path])return signedUrlCache[path];try{const b=await IDB.get(path);if(b){const u=URL.createObjectURL(b);signedUrlCache[path]=u;return u}}catch(e){}return null},
     subscribe(cb){listeners.push(cb);cb({t:'status',status:'live'})},
     startPresence(){const tick=()=>emit({t:'presence',email:ME.email,at:Date.now()});tick();presenceTimer=setInterval(tick,5000);window.addEventListener('beforeunload',()=>emit({t:'presence',email:ME.email,at:0}))},
-    resetAll(){mem.db=demoSeed();write();emit({t:'reload'})}
+    resetAll(){mem.db=demoSeed();write();emit({t:'reload'})},
+    async loadSign(){const db=fresh();return clone(db.sign||[])},
+    async addSign(rows){const db=fresh();db.sign=(db.sign||[]).concat(rows.map(r=>Object.assign({created_by:ME.email,created_at:new Date().toISOString(),expires_at:new Date(Date.now()+30*864e5).toISOString()},r)));write();rows.forEach(r=>emit({t:'sreq',row:db.sign.find(x=>x.token===r.token)}));return{ok:true}},
+    async setSign(token,patch){const db=fresh();const r=(db.sign||[]).find(x=>x.token===token);if(r){Object.assign(r,patch);write();emit({t:'sreq',row:r})}return{ok:true}},
+    async signEvents(){return[]},async signEvent(){}
   };
 }
 
@@ -223,6 +231,11 @@ function supaDriver(){
     async insert(rec){const {data,error}=await sb.from('records').insert({id:rec.id,kind:rec.kind,data:rec.data}).select();if(error)return{ok:false,error:error.message};return{ok:true,rec:data[0]}},
     async update(id,dat,version){const {data,error}=await sb.from('records').update({data:dat}).eq('id',id).eq('version',version).select();if(error)return{ok:false,error:error.message};if(!data.length){const f=await this.fetch(id);return f?{ok:false,conflict:true}:{ok:false,error:'This item was deleted by someone else.'}}return{ok:true,rec:data[0]}},
     async fetch(id){const {data}=await sb.from('records').select('*').eq('id',id).maybeSingle();return data},
+    async loadSign(){const {data,error}=await sb.from('sign_requests').select('*');return error?[]:data},
+    async addSign(rows){const {error}=await sb.from('sign_requests').insert(rows);return error?{ok:false,error:error.message}:{ok:true}},
+    async setSign(token,patch){const {error}=await sb.from('sign_requests').update(patch).eq('token',token);return error?{ok:false,error:error.message}:{ok:true}},
+    async signEvents(tokens){if(!tokens.length)return[];const {data}=await sb.from('sign_events').select('*').in('token',tokens).order('at',{ascending:true});return data||[]},
+    async signEvent(token,loop_id,event){await sb.from('sign_events').insert({token,loop_id,event,actor:ME.email})},
     async remove(id){const {error}=await sb.from('records').delete().eq('id',id);return error?{ok:false,error:error.message}:{ok:true}},
     async log(a){const {data,error}=await sb.from('activity').insert(a).select();if(error){console.warn(error);return null}return data[0]},
     async saveMember(m){const {error}=await sb.from('members').upsert(m);return error?{ok:false,error:error.message}:{ok:true}},
@@ -233,6 +246,7 @@ function supaDriver(){
       chan=sb.channel('ekey-db')
         .on('postgres_changes',{event:'*',schema:'public',table:'records'},p=>{if(p.eventType==='DELETE')emit({t:'rec',op:'delete',id:p.old.id});else emit({t:'rec',op:'upsert',rec:p.new})})
         .on('postgres_changes',{event:'INSERT',schema:'public',table:'activity'},p=>emit({t:'act',row:p.new}))
+        .on('postgres_changes',{event:'*',schema:'public',table:'sign_requests'},p=>emit({t:'sreq',row:p.new&&p.new.token?p.new:null}))
         .on('postgres_changes',{event:'*',schema:'public',table:'members'},async()=>{const m=await all('members');emit({t:'members',members:m})})
         .subscribe(s=>emit({t:'status',status:s==='SUBSCRIBED'?'live':(s==='CHANNEL_ERROR'||s==='TIMED_OUT'||s==='CLOSED'?'offline':'connecting')}));
     },
@@ -405,9 +419,10 @@ function onEvent(m){
   if(m.t==='act'){
     if(ACT.find(a=>String(a.id)===String(m.row.id)))return;
     ACT.unshift(m.row);
-    if(lc(m.row.actor)!==ME.email&&m.row.action!=='presence'){toast(memberName(m.row.actor)+' '+m.row.summary,true)}
+    if(lc(m.row.actor)!==ME.email&&m.row.action!=='presence'){toast(memberName(m.row.actor)+' '+m.row.summary,true);if(m.row.action==='sign')SND.play('success')}
     renderSoon();return;
   }
+  if(m.t==='sreq'){if(!m.row)return;const old=SIGNREQ.get(m.row.token);SIGNREQ.set(m.row.token,m.row);if(old&&old.status!==m.row.status&&m.row.status==='opened')toast(m.row.signer_name+' opened the signing link',true);renderSoon();if(ui.modal&&(ui.modal.type==='doc'||ui.modal.type==='links'))renderModal();return}
   if(m.t==='members'){MEMBERS=m.members;const me=member(ME.email);if(!me){toast('Your access was removed.');D.signOut();ME=null;ui.screen='login';render();return}ME=Object.assign({},me,{email:lc(me.email)});renderSoon();return}
   if(m.t==='presence'){if(m.at)ONLINE[m.email]=m.at;else delete ONLINE[m.email];renderHeaderOnly();return}
   if(m.t==='presenceSync'){ONLINE=m.online;renderHeaderOnly();return}
@@ -436,6 +451,7 @@ async function enter(email,freshLogin){
   if(!me){await D.signOut();ui.authErr='That email is not on the eKeyLoops team list. Ask an admin to add you.';ui.screen='login';render();return}
   ME=Object.assign({},me,{email:lc(me.email)});
   R.clear();data.records.forEach(r=>R.set(r.id,r));
+  try{SIGNREQ=new Map((await D.loadSign()).map(x=>[x.token,x]))}catch(e){SIGNREQ=new Map()}
   ACT=data.activity.slice().sort((a,b)=>ts(b.at)-ts(a.at));
   if(!subscribed){D.subscribe(onEvent);subscribed=true}
   D.startPresence();ONLINE[ME.email]=Date.now();
@@ -452,7 +468,7 @@ async function enter(email,freshLogin){
 function route(){
   const h=(location.hash||'').slice(1);
   if(h.startsWith('loop-')&&getR(h.slice(5))){if(ui.lastLoop!==h.slice(5)){ui.lastLoop=h.slice(5);ui.tab=ui.tab||'documents';if(!ui.keepTab)ui.tab='documents'}ui.keepTab=false;return{name:'loop',id:h.slice(5)}}
-  if(['loops','tasks','people','templates','reports','activity','team','new-loop'].includes(h))return{name:h};
+  if(['loops','tasks','people','templates','reports','activity','team','new-loop','notifications'].includes(h))return{name:h};
   return{name:'loops'};
 }
 window.addEventListener('hashchange',()=>{if(/type=(recovery|invite)|access_token/.test(location.hash))return;ui.pop=null;if(ui.screen==='app'){render();window.scrollTo(0,0)}});
@@ -474,7 +490,7 @@ function header(r){
   if(ui.pop==='notif'){
     pop='<div class="pop" role="dialog" aria-label="Notifications"><div class="pop-h"><h3>Notifications</h3><button class="link-btn" data-a="notif-read-all">Mark all read</button></div><div class="pop-list">'+
       (f.length?f.map(n=>{const l=n.loop&&getR(n.loop);return '<button class="notif'+((n.note?!n.read:n.at>seen)?' unread':'')+(n.note?' direct':'')+'" data-a="notif-open" data-id="'+n.id+'" data-loop="'+(n.loop||'')+'"><span class="b"></span>'+ava(memberName(n.who),30)+'<span><span class="notif-t">'+esc(n.text)+'</span><br><span class="small muted">'+(l?esc(l.data.name)+' · ':'')+fmtWhen(n.at)+'</span></span></button>'}).join(''):'<p class="muted" style="padding:16px">You are all caught up.</p>')+
-      '</div><a class="pop-foot" href="#activity">Open the full activity log</a></div>';
+      '</div><div class="pop-foot2"><a href="#notifications" data-a="pop-close-nav">See all notifications</a><a href="#activity" data-a="pop-close-nav">Activity log</a></div></div>';
   }
   if(ui.pop==='me'){
     pop='<div class="pop" style="width:280px"><div class="pop-h"><div style="display:flex;gap:10px;align-items:center">'+ava(ME.display_name,38)+'<div><b>'+esc(ME.display_name)+'</b><div class="small muted">'+esc(ME.email)+'</div><div class="small"><span class="tag">'+(ME.role==='admin'?'Admin':'Team member')+'</span>'+(ME.can_review?' <span class="tag">Reviewer</span>':'')+'</div></div></div></div>'+
@@ -537,28 +553,50 @@ function viewLoops(){
   const all=loops().map(r=>({r,l:r.data}));
   const g=groups.find(x=>x.k===ui.lf)||groups[0];
   const q=lc(ui.lq.trim());
-  let list=all.filter(x=>g.test(x.l));
+  const fx=ui.lfx;if(ui.lf==='4'){fx.arch='only';ui.lf='all'}
+  let list=all.filter(x=>{const si=stageIdx(x.l);if(fx.arch==='hide'&&si===4)return false;if(fx.arch==='only'&&si!==4)return false;if(ui.lf!=='all'&&String(si)!==ui.lf)return false;
+    if(fx.types.length&&!fx.types.includes(STATUSES[x.l.type]?x.l.type:'Other'))return false;if(fx.stages.length&&si!==4&&!fx.stages.includes(String(si)))return false;return true});
   if(q)list=list.filter(({l})=>lc(l.name+' '+l.address+' '+l.mls+' '+l.people.map(p=>person(p.pid).name).join(' ')).includes(q));
   const S={created:(a,b)=>ts(b.r.created_at)-ts(a.r.created_at),updated:(a,b)=>ts(b.r.updated_at)-ts(a.r.updated_at),name:(a,b)=>a.l.name.localeCompare(b.l.name),price:(a,b)=>(b.l.details.price||0)-(a.l.details.price||0),closing:(a,b)=>(a.l.details.closeDate||'9999').localeCompare(b.l.details.closeDate||'9999')};
-  list.sort(S[ui.ls]||S.created);
+  list.sort(S[ui.ls]||S.created);if(ui.ldir==='asc')list.reverse();
   const pipeline='<div class="pipeline">'+groups.slice(0,5).map(x=>{const n=all.filter(y=>x.test(y.l)).length;const vol=all.filter(y=>x.test(y.l)).reduce((s,y)=>s+(Number(y.l.details.price)||0),0);return '<button class="stage'+(ui.lf===x.k?' on':'')+'" data-a="loops-filter" data-k="'+x.k+'"><b class="num">'+n+'</b><span>'+x.label+'</span><em class="num">'+(vol?moneyShort(vol):'')+'</em><i style="background:'+x.color+'"></i></button>'}).join('')+'</div>';
-  const card=({r,l})=>{const p=loopProgress(l);const by=r.updated_by;return '<a class="loop-card" href="#loop-'+r.id+'"><div class="loop-photo">'+photoHTML(l.photo)+'<span class="pill '+statusClass(l)+'">'+esc(l.status)+'</span><span class="type">'+esc(l.type)+'</span></div>'+
-    '<div class="loop-body"><div class="loop-top">'+ring(p.pct,44)+'<div style="min-width:0"><div class="loop-name">'+esc(l.name)+'</div><div class="loop-meta num">'+(l.details.price?'<span>'+money(l.details.price)+'</span>':'')+(l.mls?'<span>MLS# '+esc(l.mls)+'</span>':'')+(l.details.closeDate?'<span>Closes '+fmtDay(l.details.closeDate)+'</span>':'')+'</div></div></div>'+
-    '<div class="loop-foot num"><span>Tasks '+p.d+'/'+p.t+(p.overdue?' · <b class="bad">'+p.overdue+' overdue</b>':'')+'</span><span>Signed '+p.s+'/'+p.docs+'</span>'+(l.review&&l.review.state==='submitted'?'<span class="pill r-needs">'+esc(l.review.stage)+'</span>':'')+'</div>'+
-    '<div class="loop-upd">'+ava(memberName(by),20)+'<span>'+esc(memberName(by))+' · '+fmtWhen(r.updated_at)+'</span></div></div></a>'};
+  const seen=getSeen();const unreadBy={};feed().forEach(n=>{if(n.loop&&(n.note?!n.read:n.at>seen))unreadBy[n.loop]=(unreadBy[n.loop]||0)+1});
+  const card=({r,l})=>{const p=loopProgress(l);const by=r.updated_by;const sts=STATUSES[l.type]||STATUSES.Other;const arch=stageIdx(l)===4;const un=unreadBy[r.id]||0;
+    const cd=l.details.closeDate?new Date(l.details.closeDate+'T00:00:00'):null;const priceLbl={Listing:'Listing',Purchase:'Purchase',Lease:'Lease'}[l.type]||'Price';
+    return '<div class="loop-card'+(arch?' archived':'')+'" data-loop="'+r.id+'"><a class="loop-photo" href="#loop-'+r.id+'" tabindex="-1" aria-hidden="true">'+photoHTML(l.photo)+'<span class="pill '+statusClass(l)+'">'+esc(l.status)+'</span></a>'+
+    (un?'<button class="lc-bell" data-a="lc-bell" data-id="'+r.id+'" title="'+un+' unread update'+(un>1?'s':'')+'" aria-label="'+un+' unread updates for '+esc(l.name)+'">'+I('bell','sm')+'<b class="num">'+(un>9?'9+':un)+'</b></button>':'')+
+    '<div class="loop-body"><div class="lc-head"><a class="loop-name" href="#loop-'+r.id+'">'+esc(l.name)+'</a>'+
+      '<button class="lc-close'+(cd?' set':'')+'" data-a="lc-closing" data-id="'+r.id+'" title="'+(cd?'Closing date. Click to change.':'Enter the closing date')+'">'+(cd?'<b class="num">'+cd.getDate()+'</b><span>'+cd.toLocaleDateString(undefined,{month:'short'})+'</span>':'<span>Enter<br>Closing</span>')+'</button></div>'+
+    '<div class="lc-sel"><select data-c="loop-type" data-id="'+r.id+'" aria-label="Type of '+esc(l.name)+'">'+Object.keys(STATUSES).map(t=>'<option'+(t===l.type?' selected':'')+'>'+t+'</option>').join('')+'</select><select data-c="loop-status" data-id="'+r.id+'" class="'+statusClass(l)+'-t" aria-label="Status of '+esc(l.name)+'">'+sts.map(x=>'<option'+(x===l.status?' selected':'')+'>'+x+'</option>').join('')+'</select></div>'+
+    '<div class="lc-price"><span class="muted">'+priceLbl+':</span> <button class="link-btn" data-a="lc-price" data-id="'+r.id+'">'+(l.details.price?'<b class="num">'+money(l.details.price)+'</b>':'Enter price')+'</button></div>'+
+    '<div class="loop-foot num"><span>Created '+fmtDay(isoOf(ts(r.created_at)))+'</span><span>Tasks '+p.d+'/'+p.t+(p.overdue?' · <b class="bad">'+p.overdue+' overdue</b>':'')+'</span><span>Signed '+p.s+'/'+p.docs+'</span>'+(l.review&&l.review.state==='submitted'?'<span class="pill r-needs">'+esc(l.review.stage)+'</span>':'')+'<button class="link-btn lc-arch" data-a="lc-archive" data-id="'+r.id+'">'+(arch?'Unarchive':'Archive')+'</button></div>'+
+    '<div class="loop-upd">'+ava(memberName(by),20)+'<span>'+esc(memberName(by))+' · '+fmtWhen(r.updated_at)+'</span></div></div></div>'};
   const row=({r,l})=>{const p=loopProgress(l);return '<a class="loop-row" href="#loop-'+r.id+'">'+ring(p.pct,38)+'<div style="min-width:0"><b>'+esc(l.name)+'</b><div class="small muted">'+esc(l.type)+' · <span class="'+statusClass(l)+'-t">'+esc(l.status)+'</span>'+(l.details.price?' · '+money(l.details.price):'')+'</div></div><span class="small muted num">'+p.d+'/'+p.t+' tasks</span><span class="small muted">'+fmtWhen(r.updated_at)+'</span></a>'};
   const empty=all.length===0?'<div class="empty">'+EMPTY_ART+'<h3>Let\'s get started</h3><p>Loops are online workspaces to manage your real estate transactions. Use them to share documents and track your progress.</p><a class="btn primary" href="#new-loop" data-a="start-loop">'+I('plus','sm')+'Add a loop</a></div>':'<div class="empty"><h3>No loops match</h3><p>Try a different search or stage.</p><button class="btn" data-a="loops-clear">Clear filters</button></div>';
   const needsStarter=isAdmin()&&!kind('workflow').length&&!kind('loop_template').length;
-  return '<div class="wrap">'+pageHead('My Loops','Loops are online workspaces for your home sales, purchases and leases.','<a class="btn primary glow" href="#new-loop" data-a="start-loop">'+I('plus','sm')+'Create a loop</a>','<div class="page-links"><a href="#activity">'+I('activity','sm')+'Activity log</a><a href="#" data-a="toggle-pop" data-pop="notif">'+I('bell','sm')+'Notifications</a>'+(isAdmin()?'<a href="#team">'+I('team','sm')+'Team</a>':'')+'</div>')+
+  return '<div class="wrap">'+pageHead('My Loops','Loops are online workspaces for your home sales, purchases and leases.','<a class="btn primary glow" href="#new-loop" data-a="start-loop">'+I('plus','sm')+'Create a loop</a>','<div class="page-links"><a href="#activity">'+I('activity','sm')+'Activity log</a><a href="#notifications">'+I('bell','sm')+'Notifications</a>'+(isAdmin()?'<a href="#team">'+I('team','sm')+'Team</a>':'')+'</div>')+
     (D.mode==='preview'?'<div class="demo-note">'+I('info','sm')+'<span><b>Preview with example data.</b> Changes sync live between tabs in this browser. Once connected to Supabase, they sync for your whole team.</span></div>':'')+
     (needsStarter?'<div class="banner warn">'+I('templates')+'<div class="grow"><b>Your workspace is empty.</b><div class="small">Load the starter workflows, loop templates, task lists, clauses and document list. You can edit all of them afterwards.</div></div><button class="btn primary sm" data-a="load-starter">Load starter templates</button></div>':'')+
     pipeline+
     '<div class="toolbar"><label class="search">'+I('search','sm')+'<input type="search" id="loop-q" placeholder="Search by address, title, MLS#, person" value="'+esc(ui.lq)+'" data-c="loops-q" aria-label="Search loops"></label>'+
     '<select id="loop-sort" data-c="loops-sort" aria-label="Sort loops">'+[['created','Sort: Creation date'],['updated','Sort: Last updated'],['name','Sort: Name'],['price','Sort: Price'],['closing','Sort: Closing date']].map(o=>'<option value="'+o[0]+'"'+(ui.ls===o[0]?' selected':'')+'>'+o[1]+'</option>').join('')+'</select>'+
-    '<button class="btn'+(ui.lf==='4'?' primary':'')+'" data-a="loops-filter" data-k="'+(ui.lf==='4'?'all':'4')+'">Archived ('+all.filter(x=>stageIdx(x.l)===4).length+')</button>'+
+    '<button class="btn icon-only" data-a="loops-dir" title="'+(ui.ldir==='asc'?'Oldest first. Click for newest first.':'Newest first. Click for oldest first.')+'" aria-label="Sort direction: '+(ui.ldir==='asc'?'ascending':'descending')+'"><span class="dir'+(ui.ldir==='asc'?' up':'')+'">↓</span></button>'+
+    (()=>{const n=(fx.arch!=='hide'?1:0)+fx.types.length+fx.stages.length;return '<button class="btn'+(n?' primary':'')+'" data-a="lf-open" aria-expanded="'+(ui.ldrawer?'true':'false')+'">'+I('filter','sm')+'Filters'+(n?' <b class="badge-n num">'+n+'</b>':'')+'</button>'})()+
     '<div class="seg" role="group" aria-label="View"><button class="'+(ui.lview==='grid'?'on':'')+'" data-a="lview" data-k="grid">Cards</button><button class="'+(ui.lview==='list'?'on':'')+'" data-a="lview" data-k="list">List</button></div></div>'+
+    (fx.arch==='only'?'<div class="filter-note">'+I('info','sm')+'Showing archived loops only. <button class="link-btn" data-a="lf-arch" data-k="hide">Show active loops</button></div>':'')+
     (list.length?(ui.lview==='list'?'<div class="panel loop-list">'+list.map(row).join('')+'</div>':'<div class="loop-grid">'+list.map(card).join('')+'</div>'):empty)+'</div>';
 }
+const LSTAGES=[['0','Pre-listing / pre-offer'],['1','Active / offer submitted'],['2','Under contract'],['3','Sold / closed']];
+function savedFilters(){try{return JSON.parse(localStorage.getItem('ekey-lfilters-'+ME.email)||'[]')}catch(e){return[]}}
+function storeFilters(a){try{localStorage.setItem('ekey-lfilters-'+ME.email,JSON.stringify(a))}catch(e){}}
+function filterDrawer(all){const fx=ui.lfx;const sv=savedFilters();const cnt=f=>all.filter(f).length;
+  const cb=(c,k,on,label,n)=>'<label class="chk"><input type="checkbox" class="cb" data-c="'+c+'" data-k="'+k+'"'+(on?' checked':'')+'><span class="grow">'+label+'</span><span class="small muted num">'+n+'</span></label>';
+  return '<div class="drawer-scrim" data-a="lf-close"></div><aside class="drawer" role="dialog" aria-label="Filters"><div class="drawer-h"><h3>Filters</h3><button class="x" data-a="lf-close" aria-label="Close filters">×</button></div><div class="drawer-b">'+
+    '<section><p class="eyebrow">Saved filters</p>'+(sv.length?'<div class="saved-f">'+sv.map((f,i)=>'<div class="sf-row"><button class="sf" data-a="lf-use" data-k="'+i+'">'+I('filter','sm')+esc(f.name)+'</button><button class="x-btn" data-a="lf-del" data-k="'+i+'" aria-label="Delete saved filter '+esc(f.name)+'">×</button></div>').join('')+'</div>':'<p class="small muted">Set filters below, then save them to use again with one click.</p>')+'<button class="btn sm" data-a="lf-save">'+I('plus','sm')+'Save current filters</button></section>'+
+    '<section><p class="eyebrow">Archived loops</p><div class="seg wide" role="group">'+[['hide','Hide'],['only','Only archived'],['all','Show all']].map(o=>'<button class="'+(fx.arch===o[0]?'on':'')+'" data-a="lf-arch" data-k="'+o[0]+'">'+o[1]+'</button>').join('')+'</div></section>'+
+    '<section><p class="eyebrow">Loop type</p>'+Object.keys(STATUSES).map(t=>cb('lf-type',t,fx.types.includes(t),t,cnt(x=>(STATUSES[x.l.type]?x.l.type:'Other')===t))).join('')+'</section>'+
+    '<section><p class="eyebrow">Loop status</p>'+LSTAGES.map(o=>cb('lf-stage',o[0],fx.stages.includes(o[0]),o[1],cnt(x=>String(stageIdx(x.l))===o[0]))).join('')+'</section>'+
+    '</div><div class="drawer-f"><button class="btn ghost" data-a="lf-clear">Clear all</button><button class="btn primary" data-a="lf-close">Show loops</button></div></aside>'}
 const EMPTY_ART='<svg class="art" viewBox="0 0 320 170" aria-hidden="true" fill="none" stroke="var(--taupe)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M90 150V92l70-48 70 48v58"/><path d="M76 100 160 40l84 60"/><rect x="146" y="112" width="28" height="38"/><rect x="104" y="106" width="28" height="22"/><rect x="188" y="106" width="28" height="22"/><path d="M200 66V48h12v26"/><path d="M20 150h280"/><circle cx="48" cy="118" r="18"/><path d="M48 136v14"/><circle cx="272" cy="120" r="16"/><path d="M272 136v14"/><ellipse cx="62" cy="40" rx="12" ry="16" stroke="var(--peach)"/><path d="M56 56h12l-2 8h-8z" stroke="var(--peach)"/></svg>';
 
 /* ================= NEW LOOP ================= */
@@ -695,7 +733,7 @@ function timeline(acts,showLoop){
 function viewTasks(){
   const lt=loops().flatMap(r=>r.data.tasks.map(t=>({t,l:r.data,id:r.id})));
   const mine=kind('ptask').filter(p=>lc(p.data.owner)===ME.email);
-  const V={assigned:{label:'Assigned to me',items:lt.filter(x=>lc(x.t.assignee)===ME.email&&!x.t.done)},overdue:{label:'Overdue',items:lt.filter(x=>!x.t.done&&x.t.due&&daysUntil(x.t.due)<0)},completed:{label:'Completed',items:lt.filter(x=>x.t.done)},all:{label:'All tasks',items:lt}};
+  const V={assigned:{label:'Assigned to me',items:lt.filter(x=>lc(x.t.assignee)===ME.email&&!x.t.done)},upcoming:{label:'Upcoming',items:lt.filter(x=>!x.t.done&&(!x.t.due||daysUntil(x.t.due)>=0))},overdue:{label:'Overdue',items:lt.filter(x=>!x.t.done&&x.t.due&&daysUntil(x.t.due)<0)},completed:{label:'Completed',items:lt.filter(x=>x.t.done)},all:{label:'All tasks',items:lt}};
   const v=ui.tv;
   const nav='<nav class="sidenav" aria-label="Task views"><button class="'+(v==='personal'?'on':'')+'" data-a="tasks-view" data-k="personal">Personal tasks <span class="count num">'+mine.filter(p=>!p.data.done).length+'</span></button><div class="grp">Loop tasks</div>'+Object.keys(V).map(k=>'<button class="sub '+(v===k?'on':'')+'" data-a="tasks-view" data-k="'+k+'">'+V[k].label+' <span class="count num">'+V[k].items.length+'</span></button>').join('')+'</nav>';
   let panel;
@@ -796,6 +834,37 @@ function viewTemplates(){
 }
 
 /* ================= REPORTS ================= */
+/* ---- monthly stacked charts (Total Sales / Loops) ---- */
+const RSERIES=[['done','Complete'],['uc','Under contract'],['start','Starting'],['fell','Fell through']];
+function loopOutcome(r){const l=r.data;const si=stageIdx(l);const d=l.details||{};const mon=v=>v?String(v).slice(0,7):isoOf(ts(r.created_at)).slice(0,7);
+  if(si===3)return{k:'done',m:mon(d.closeDate||r.updated_at)};
+  if(si===2)return{k:'uc',m:mon(d.contractDate||r.created_at)};
+  if(si===4){const ps=l.prevStatus||'';const pi=(STATUSES[l.type]||STATUSES.Other).indexOf(ps);if(pi===3||d.closeDate&&d.closeDate<=todayIso())return{k:'done',m:mon(d.closeDate||r.updated_at)};return{k:'fell',m:isoOf(ts(r.updated_at)).slice(0,7)}}
+  return{k:'start',m:mon(r.created_at)}}
+function reportMonths(tf){const now=new Date();const y=now.getFullYear(),mo=now.getMonth();const out=[];
+  if(tf==='prev'){for(let i=0;i<12;i++)out.push((y-1)+'-'+String(i+1).padStart(2,'0'))}
+  else if(tf==='12m'){for(let i=11;i>=0;i--){const d=new Date(y,mo-i,1);out.push(d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0'))}}
+  else{for(let i=0;i<=mo;i++)out.push(y+'-'+String(i+1).padStart(2,'0'))}
+  return out}
+function stackChart(id,title,months,rows,fmt,fmtAxis){
+  const narrow=innerWidth<640;const W=narrow?360:640,H=narrow?220:250,L=narrow?44:56,R=6,T=12,B=26;const pw=W-L-R,ph=H-T-B;
+  const totals=months.map(m=>RSERIES.reduce((s,[k])=>s+(rows[m]&&rows[m][k]||0),0));const grand=totals.reduce((a,b)=>a+b,0);
+  const rawMax=Math.max(1,...totals);const pow=Math.pow(10,Math.floor(Math.log10(rawMax)));const step=[1,2,2.5,5,10].map(x=>x*pow).find(x=>rawMax/x<=4)||pow*10;const max=Math.ceil(rawMax/step)*step;
+  const bw=Math.min(34,pw/months.length*0.62);const gap=pw/months.length;
+  let g='';for(let v=0;v<=max+1e-9;v+=step){const y=T+ph-(v/max)*ph;g+='<line x1="'+L+'" x2="'+(W-R)+'" y1="'+y+'" y2="'+y+'" class="vg"/><text x="'+(L-8)+'" y="'+(y+4)+'" class="vt" text-anchor="end">'+esc(fmtAxis(v))+'</text>'}
+  let bars='';months.forEach((m,i)=>{const cx=L+gap*i+gap/2;let y0=T+ph;const segs=RSERIES.filter(([k])=>rows[m]&&rows[m][k]);
+    segs.forEach(([k],j)=>{const v=rows[m][k];const h=v/max*ph;const top=j===segs.length-1;const y=y0-h;const hh=Math.max(0,h-(top?0:2));
+      if(top&&hh>4){const r=Math.min(4,bw/2,hh);bars+='<path class="vs s-'+k+'" d="M'+(cx-bw/2)+','+(y0)+'V'+(y+r)+'Q'+(cx-bw/2)+','+y+' '+(cx-bw/2+r)+','+y+'H'+(cx+bw/2-r)+'Q'+(cx+bw/2)+','+y+' '+(cx+bw/2)+','+(y+r)+'V'+y0+'Z"/>'}
+      else bars+='<rect class="vs s-'+k+'" x="'+(cx-bw/2)+'" y="'+(top?y:y+2)+'" width="'+bw+'" height="'+Math.max(0.5,top?h:hh)+'"/>';
+      y0=y});
+    const lbl=new Date(m+'-01T00:00:00').toLocaleDateString(undefined,{month:narrow&&months.length>6?'narrow':'short'});
+    bars+='<text x="'+cx+'" y="'+(H-8)+'" class="vt" text-anchor="middle">'+lbl+'</text>';
+    const tip='<b>'+esc(new Date(m+'-01T00:00:00').toLocaleDateString(undefined,{month:'long',year:'numeric'}))+'</b>'+RSERIES.map(([k,n])=>'<span><i class="sw s-'+k+'"></i>'+n+'<em>'+esc(fmt(rows[m]&&rows[m][k]||0))+'</em></span>').join('')+'<span class="tot">Total<em>'+esc(fmt(totals[i]))+'</em></span>';
+    bars+='<rect class="vhit" x="'+(L+gap*i)+'" y="'+T+'" width="'+gap+'" height="'+ph+'" data-tip="'+esc(tip)+'" tabindex="0" aria-label="'+esc(lbl+': '+fmt(totals[i]))+'"/>'});
+  const legend='<div class="vlegend">'+RSERIES.map(([k,n])=>'<span><i class="sw s-'+k+'"></i>'+n+'</span>').join('')+'</div>';
+  const table='<details class="vtable" data-k="'+id+'"><summary>Show as a table</summary><div class="tbl-wrap"><table><thead><tr><th>Month</th>'+RSERIES.map(([,n])=>'<th>'+n+'</th>').join('')+'<th>Total</th></tr></thead><tbody>'+months.map((m,i)=>'<tr><td>'+esc(new Date(m+'-01T00:00:00').toLocaleDateString(undefined,{month:'short',year:'numeric'}))+'</td>'+RSERIES.map(([k])=>'<td class="num">'+esc(fmt(rows[m]&&rows[m][k]||0))+'</td>').join('')+'<td class="num"><b>'+esc(fmt(totals[i]))+'</b></td></tr>').join('')+'</tbody></table></div></details>';
+  return '<div class="panel vchart"><div class="section"><div class="section-h"><h3>'+title+'</h3><b class="vhero num">'+esc(fmt(grand))+'</b></div>'+legend+
+    '<svg viewBox="0 0 '+W+' '+H+'" class="vsvg" role="img" aria-label="'+esc(title+', by month, stacked by outcome')+'">'+g+'<line x1="'+L+'" x2="'+(W-R)+'" y1="'+(T+ph)+'" y2="'+(T+ph)+'" class="vbase"/>'+bars+'</svg>'+table+'</div></div>'}
 function viewReports(){
   const L=loops().map(r=>({r,l:r.data}));
   const active=L.filter(x=>stageIdx(x.l)<3);
@@ -813,7 +882,11 @@ function viewReports(){
   const agents=Object.entries(byAgent).sort((a,b)=>b[1].v-a[1].v);const maxV=Math.max(1,...agents.map(a=>a[1].v));
   const odBy={};overdue.forEach(o=>{const a=o.t.assignee||'unassigned';odBy[a]=(odBy[a]||0)+1});
   const bars=(rows,max,fmt)=>'<div class="bars">'+rows.map(r=>'<div class="bar-row"><span class="bar-l">'+esc(r.n)+'</span><span class="bar-t"><i style="width:'+Math.max(2,r.c/max*100)+'%;background:'+(r.col||'var(--orange)')+'"></i></span><span class="bar-v num">'+fmt(r)+'</span></div>').join('')+'</div>';
-  return '<div class="wrap">'+pageHead('Reports','Live numbers across every loop. They update as your team works.')+
+  const tf=ui.rtf||'ytd';const months=reportMonths(tf);const vol={},cnt={};
+  L.forEach(x=>{const o=loopOutcome(x.r);if(!months.includes(o.m))return;vol[o.m]=vol[o.m]||{};cnt[o.m]=cnt[o.m]||{};vol[o.m][o.k]=(vol[o.m][o.k]||0)+(Number(x.l.details.price)||0);cnt[o.m][o.k]=(cnt[o.m][o.k]||0)+1});
+  const tfLabel={ytd:'YTD','12m':'last 12 months',prev:String(new Date().getFullYear()-1)}[tf];
+  return '<div class="wrap">'+pageHead('Reports','Live numbers across every loop. They update as your team works.','<label class="nt-range"><select data-c="rep-tf" aria-label="Time frame">'+[['ytd','Year to date'],['12m','Last 12 months'],['prev','Last year']].map(o=>'<option value="'+o[0]+'"'+(tf===o[0]?' selected':'')+'>'+o[1]+'</option>').join('')+'</select></label>')+
+    '<div class="report-grid charts">'+stackChart('sales','Total Sales '+tfLabel,months,vol,v=>money(v)||'$0',moneyShort)+stackChart('loops','Loops '+tfLabel,months,cnt,v=>String(v),v=>String(Math.round(v*10)/10))+'</div>'+
     '<div class="kpis">'+kpi(active.length,'Active loops')+kpi(moneyShort(ucVol),'Under contract volume',uc.length+' loops')+kpi(closedMonth.length,'Closed this month')+kpi(awaiting.length,'Docs out for signature')+kpi(reviewQ.length,'Waiting for review')+kpi(overdue.length,'Overdue tasks')+'</div>'+
     '<div class="report-grid"><div class="panel"><div class="section"><div class="section-h"><h3>Pipeline by stage</h3></div>'+bars(statusRows,maxC,r=>r.c+(r.v?' · '+moneyShort(r.v):''))+'</div></div>'+
     '<div class="panel"><div class="section"><div class="section-h"><h3>Volume by agent</h3></div>'+(agents.length?bars(agents.map(([e,o])=>({n:memberName(e),c:o.v,v:o.v,n2:o.n})),maxV,r=>moneyShort(r.v)):'<p class="muted small">No loops yet.</p>')+'</div></div>'+
@@ -823,6 +896,30 @@ function viewReports(){
 }
 
 /* ================= ACTIVITY ================= */
+function notifItems(){
+  const seen=getSeen();const out=[];
+  kind('notification').filter(n=>(n.data.to||[]).includes(ME.email)).forEach(n=>out.push({id:n.id,at:n.data.at,who:n.created_by,html:esc(n.data.text),loop:n.data.loop,unread:!(n.data.readBy||[]).includes(ME.email),rec:true}));
+  ACT.filter(a=>lc(a.actor)!==ME.email&&!['login','logout','presence'].includes(a.action)).slice(0,300).forEach(a=>out.push({id:'a'+a.id,at:ts(a.at),who:a.actor,html:'<b>'+esc(memberName(a.actor))+'</b> '+esc(a.summary),loop:a.target_kind==='loop'?a.target_id:null,unread:ts(a.at)>seen}));
+  for(const x of SIGNREQ.values()){const l=getR(x.loop_id);if(!l)continue;const docs=(x.doc_ids||[]).map(id=>({id,d:findLoopDoc(l.data,id).d})).filter(y=>y.d);const st={waiting:'waiting for an earlier step',ready:'sent',opened:'opened',signed:'signed',declined:'declined',void:'cancelled'}[x.status]||x.status;
+    const dl=docs.map(y=>'<button class="nt-doc" data-a="nt-doc" data-loop="'+x.loop_id+'" data-doc="'+y.id+'">'+esc(y.d.name)+'</button>').join(', ');
+    const at=ts(x.signed_at||x.opened_at||x.created_at);const theirs=['signed','declined','opened'].includes(x.status);
+    out.push({id:'s'+x.token.slice(-10),at,who:theirs?'client: '+x.signer_name:x.created_by,
+      html:x.status==='signed'?'<b>'+esc(x.signer_name)+'</b> signed '+dl:x.status==='declined'?'<b>'+esc(x.signer_name)+'</b> declined to sign '+dl+(x.decline_reason?': "'+esc(x.decline_reason)+'"':''):'<b>'+esc(memberName(x.created_by))+'</b> shared '+dl+' with <b>'+esc(x.signer_name)+'</b>'+(x.signer_email?' ('+esc(x.signer_email)+')':'')+' who needs to sign. <span class="nt-st st-'+x.status+'">Status: '+esc(st)+'</span>',
+      loop:x.loop_id,unread:at>seen&&(theirs||lc(x.created_by)!==ME.email)})}
+  return out.sort((a,b)=>b.at-a.at);
+}
+function viewNotifications(){
+  const days=ui.nrange||7;const cut=days==='all'?0:Date.now()-days*DAY;let items=notifItems().filter(n=>n.at>=cut);
+  const lf=ui.nloop&&getR(ui.nloop);if(lf)items=items.filter(n=>n.loop===ui.nloop);
+  const unread=items.filter(n=>n.unread).length;
+  const row=n=>{const l=n.loop&&getR(n.loop);const nm=memberName(n.who);return '<div class="nt-row'+(n.unread?' unread':'')+'" data-a="nt-read" data-id="'+esc(n.id)+'"><span class="nt-dot" aria-hidden="true"></span>'+ava(nm,40)+
+    '<div class="nt-main"><div class="nt-text">'+n.html+'</div><div class="small muted">'+fmtWhen(n.at)+'</div></div>'+(l?'<a class="nt-loop" href="#loop-'+l.id+'">'+I('loops','sm')+'<span>'+esc(l.data.address||l.data.name)+'</span></a>':'')+'</div>'};
+  return '<div class="wrap">'+pageHead('Notifications','Shares, signatures, changes and messages for you and your loops.','',
+    '<div class="nt-bar"><label class="nt-range"><select data-c="nt-range" aria-label="Time frame">'+[[7,'Last 7 days'],[30,'Last 30 days'],[90,'Last 90 days'],['all','All time']].map(o=>'<option value="'+o[0]+'"'+(String(days)===String(o[0])?' selected':'')+'>'+o[1]+'</option>').join('')+'</select></label>'+
+    (lf?'<span class="chip">'+esc(lf.data.name)+'<button class="x-btn" data-a="nt-loop-clear" aria-label="Show all loops">×</button></span>':'')+
+    '<span class="grow"></span><button class="link-btn" data-a="nt-all-read"'+(unread?'':' disabled')+'>Mark all read'+(unread?' ('+unread+')':'')+'</button></div>')+
+    '<div class="panel nt-list">'+(items.length?items.map(row).join(''):'<div class="empty"><h3>Nothing new</h3><p>No notifications in this time frame.</p></div>')+'</div></div>';
+}
 function viewActivity(){
   let acts=ACT.slice();
   if(ui.actFilter==='logins')acts=acts.filter(a=>a.action==='login'||a.action==='logout');
@@ -884,7 +981,7 @@ function renderModal(){
       '<div class="step-lane new" data-drop="recip" data-step="new"><div data-drop-list></div><span class="new-lbl">'+I('plus','sm')+'Drop someone here to make step '+(m.steps.length+1)+'</span></div>'+
       '<div class="pool" data-drop="recip" data-step="out"><p class="eyebrow">Not in this packet</p><div data-drop-list>'+(pool.length?pool.map(pid=>recRow(pid,true)).join(''):'<p class="small muted">Everyone in the loop has a step.</p>')+'</div></div></section></div>'+
       '<label class="f" style="margin-top:16px">3. Message<textarea id="share-msg" data-c="share-msg">'+esc(m.msg)+'</textarea></label>',
-      '<span class="note">Emailing clients needs an e-sign service. For now the packet, signing order and signatures are tracked here.</span><button class="btn primary" data-a="share-send">'+I('send','sm')+'Share '+m.docs.length+' document'+(m.docs.length===1?'':'s')+'</button>',true);
+      '<span class="note">'+(D.mode==='live'?'Next you get a private signing link for each signer, to send by email or text. PDFs only.':'In the live app, each signer gets a private signing link.')+'</span><button class="btn primary" data-a="share-send">'+I('send','sm')+'Share '+m.docs.length+' document'+(m.docs.length===1?'':'s')+'</button>',true);
   }
   if(m.type==='submit'){
     const l=getR(m.loop).data;const wfs=kind('workflow');
@@ -909,8 +1006,8 @@ function renderModal(){
     const roleOf=pid=>(l.people.find(p=>p.pid===pid)||{}).role||'';
     const bar=m.edit?'<div class="fe-bar editing"><div class="fe-add"><button class="btn sm primary" data-a="fe-menu" aria-expanded="'+(m.menu?'true':'false')+'">'+I('plus','sm')+'Add field ▾</button>'+(m.menu?'<div class="fe-menu" role="menu">'+Object.keys(FT).map(k=>'<button role="menuitem" data-a="fe-pick" data-k="'+k+'">'+fieldIcon(k)+'<span>'+FT[k].label+'</span><kbd>'+FT[k].key+'</kbd></button>').join('')+'</div>':'')+'</div>'+
         '<label class="fe-who">For<select id="fe-who" data-c="fe-who">'+'<option value="">Anyone</option>'+people.map(pid=>'<option value="'+esc(pid)+'"'+(m.who===pid?' selected':'')+'>'+esc(person(pid).name)+(roleOf(pid)?' ('+esc(roleOf(pid))+')':'')+'</option>').join('')+'</select></label>'+
-        '<span class="fe-tip">'+(m.place?'<b>'+FT[m.place].label+':</b> click the page to drop it. Esc cancels.':'Pick a field, or press S, I, T, D, N, C, R or X, then click the page.')+'</span><button class="btn sm" data-a="fe-done">'+I('check','sm')+'Done</button></div>'
-      :'<div class="fe-bar"><button class="btn sm" data-a="fe-edit">'+I('field','sm')+'Edit fields</button><span class="small muted num">'+fields.length+' field'+(fields.length===1?'':'s')+'</span>'+(fileUrl?'<a class="btn sm ghost" href="'+esc(fileUrl)+'" target="_blank" rel="noopener">Open PDF in a new tab</a>':'')+'</div>';
+        (doc.file?'<button class="btn sm ghost" data-a="fe-detect"'+(m.detecting?' disabled':'')+' title="Turn the fillable boxes already in this PDF into fields">'+I('field','sm')+(m.detecting?'Looking…':'Detect form fields')+'</button>':'')+'<span class="fe-tip">'+(m.place?'<b>'+FT[m.place].label+':</b> click the page to drop it. Esc cancels.':'Pick a field, or press S, I, T, D, N, C, R, X or W, then click the page.')+'</span><button class="btn sm" data-a="fe-done">'+I('check','sm')+'Done</button></div>'
+      :'<div class="fe-bar"><button class="btn sm" data-a="fe-edit">'+I('field','sm')+'Edit fields</button>'+(doc.file?'<div class="fe-add"><button class="btn sm" data-a="pf-menu" aria-expanded="'+(m.fmenu?'true':'false')+'">File ▾</button>'+(m.fmenu?'<div class="fe-menu" role="menu"><button role="menuitem" data-a="pf-download">'+I('download','sm')+'<span>Download PDF</span></button><button role="menuitem" data-a="pf-print">'+I('print','sm')+'<span>Print</span></button><button role="menuitem" data-a="pf-template">'+I('doc','sm')+'<span>Save to templates</span></button></div>':'')+'</div>':'')+'<span class="small muted num">'+fields.length+' field'+(fields.length===1?'':'s')+(fields.some(f=>canFill(f,doc))?' · type into the white boxes to fill them in':'')+'</span>'+(fileUrl?'<a class="btn sm ghost" href="'+esc(fileUrl)+'" target="_blank" rel="noopener">Open PDF in a new tab</a>':'')+'</div>';
     const pagesHTML=pages===null?'<div class="paper"><p class="muted">Loading PDF…</p></div>':pages==='error'?'<div class="paper"><p class="muted">This PDF could not be shown here.</p>'+(fileUrl?'<a class="btn sm" href="'+esc(fileUrl)+'" target="_blank" rel="noopener">Open it in a new tab</a>':'')+'</div>':
       '<div class="pages'+(m.edit?' editing':'')+(m.place?' placing':'')+'" id="pages">'+pages.map((pg,i)=>'<div class="page'+(pg.ratio?' pdf-page':'')+'" data-page="'+i+'"'+(pg.ratio?' style="aspect-ratio:'+pg.ratio.toFixed(4)+'"':'')+'>'+pg.html+'<div class="field-layer">'+fields.filter(f=>(f.page||0)===i).map(f=>fieldHTML(f,doc,l,m)).join('')+'</div></div>').join('')+'</div>';
     const signers=doc.route.filter(r=>r.perm!=='View Only');const pend=signers.filter(r=>!doc.signed.includes(r.pid));const minStep=pend.length?Math.min(...pend.map(r=>r.step)):99;
@@ -922,7 +1019,7 @@ function renderModal(){
       (['check','radio'].includes(selF.type)?'<label class="chk"><input type="checkbox" class="cb" id="fe-f-on" data-c="fe-f-on"'+(selF.value?' checked':'')+'><span class="small">Checked</span></label>':'')+
       '<label class="chk"><input type="checkbox" class="cb" id="fe-f-req" data-c="fe-f-req"'+(selF.required!==false?' checked':'')+'><span class="small">Required</span></label><p class="small muted">Drag the field to move it. Drag its bottom-right corner to resize.</p><button class="btn sm danger" data-a="fe-del">'+I('trash','sm')+'Delete field</button></div>':'';
     const side='<div class="viewer-side">'+(m.edit?(inspector||'<div class="side-card"><h3>Placing fields</h3><p class="small">1. Pick a field from <b>Add field</b> or press its key.<br>2. It follows your pointer. Click to drop it.<br>3. Drag it to move, or drag the corner to resize.</p><p class="small muted">Fields save automatically and show up for everyone.</p></div>'):
-      '<div class="side-card"><h3>Status</h3>'+docStatusPill(doc)+reviewPill(doc.review)+'<span class="req '+(doc.required?'y':'n')+'">'+(doc.required?'Required':'Optional')+'</span><span class="small muted">Folder: '+esc(found.folder.name)+'</span>'+(doc.packet?'<span class="small muted num">Packet document '+doc.packet.pos+' of '+doc.packet.of+'</span>':'')+'</div>'+signCard+
+      '<div class="side-card"><h3>Status</h3>'+docStatusPill(doc)+reviewPill(doc.review)+'<span class="req '+(doc.required?'y':'n')+'">'+(doc.required?'Required':'Optional')+'</span><span class="small muted">Folder: '+esc(found.folder.name)+'</span>'+(doc.packet?'<span class="small muted num">Packet document '+doc.packet.pos+' of '+doc.packet.of+'</span>':'')+'</div>'+signCard+esignCard(m.loop,doc,m)+
       '<div class="side-card"><h3>PDF</h3>'+(doc.file?'<span class="small">'+esc(doc.file.name)+'</span>':'<span class="small muted">Placeholder. No PDF attached yet.</span>')+'<label class="btn sm" style="position:relative;overflow:hidden">'+I('upload','sm')+(doc.file?'Replace PDF':'Attach PDF')+'<input type="file" accept="application/pdf,.pdf" data-c="doc-file" style="position:absolute;inset:0;opacity:0;cursor:pointer"></label></div>'+
       '<div class="side-card"><h3>Actions</h3>'+(doc.status!=='Signed'?'<button class="btn sm" data-a="doc-share">'+I('send','sm')+'Share</button>':'')+'<button class="btn sm" data-a="doc-req">Mark '+(doc.required?'optional':'required')+'</button><button class="btn sm danger" data-a="doc-delete">'+I('trash','sm')+'Remove from loop</button></div>')+'</div>';
     h=shell(doc.name,bar+'<div class="viewer">'+'<div class="viewer-main">'+pagesHTML+'</div>'+side+'</div>','',true);
@@ -936,7 +1033,8 @@ function renderModal(){
     h=shell('Add "'+m.name+'" to a loop','<div class="pick-list" style="max-height:360px;overflow:auto">'+loops().map(r=>'<div class="pick'+(m.sel===r.id?' on':'')+'" data-a="pl-pick" data-id="'+r.id+'"><b style="flex:1">'+esc(r.data.name)+'</b>'+(m.sel===r.id?I('check'):'')+'</div>').join('')+'</div>','<button class="btn primary" data-a="pl-add"'+(m.sel?'':' disabled')+'>Add</button>');
   }
   if(m.type==='prompt'){
-    h=shell(m.title,'<form id="prompt-form" data-f="prompt"><label class="f">'+esc(m.label)+(m.options?'<select name="v" id="prompt-v">'+m.options.map(o=>'<option value="'+esc(o[0])+'"'+(o[0]===m.value?' selected':'')+'>'+esc(o[1])+'</option>').join('')+'</select>':'<input type="text" name="v" id="prompt-v" value="'+esc(m.value||'')+'" required>')+'</label>'+(m.extra||'')+'</form>','<button class="btn primary" type="submit" form="prompt-form">'+esc(m.yes||'Save')+'</button>');
+    if(m.ro){h=shell(m.title,'<label class="f">'+esc(m.label)+'<input type="text" id="prompt-v" value="'+esc(m.value||'')+'" readonly onfocus="this.select()"></label><p class="small muted">Select the link and copy it.</p>','<button class="btn primary" data-a="modal-close">Done</button>')}else
+    h=shell(m.title,'<form id="prompt-form" data-f="prompt"><label class="f">'+esc(m.label)+(m.options?'<select name="v" id="prompt-v">'+m.options.map(o=>'<option value="'+esc(o[0])+'"'+(o[0]===m.value?' selected':'')+'>'+esc(o[1])+'</option>').join('')+'</select>':'<input type="'+(m.inputType||'text')+'" name="v" id="prompt-v" value="'+esc(m.value||'')+'"'+(m.inputmode?' inputmode="'+m.inputmode+'"':'')+(m.placeholder?' placeholder="'+esc(m.placeholder)+'"':'')+' required>')+'</label>'+(m.extra||'')+'</form>','<button class="btn primary" type="submit" form="prompt-form">'+esc(m.yes||'Save')+'</button>');
   }
   if(m.type==='notify'){
     const opts=[['admins','Notify immediate admins'],['reviewers','Notify reviewers'],['agent','Notify the loop agent'],['none','No one']].concat(MEMBERS.map(x=>[lc(x.email),x.display_name]));
@@ -947,6 +1045,8 @@ function renderModal(){
     h=shell(m.forced?'Set your own password':'Change password',intro+'<form id="pw-form" data-f="change-pw"><div class="form-grid"><label class="f full">New password<input type="password" name="pw" id="cpw1" minlength="8" required autocomplete="new-password"></label><label class="f full">Repeat new password<input type="password" name="pw2" id="cpw2" minlength="8" required autocomplete="new-password"></label></div></form>','<button class="btn primary" type="submit" form="pw-form">'+(m.forced?'Save and continue':'Update password')+'</button>');
     if(m.forced)h=h.replace('<button class="x" data-a="modal-close" aria-label="Close">×</button>','').replace('data-a="modal-scrim"','data-a="modal-scrim" data-locked="1"');
   }
+  if(m.type==='links'){const l=getR(m.loop);const list=signReqsFor(m.loop,null,m.packet);
+    h=shell('Send signing links','<p class="small">Each person gets their own private link. They open it on their phone or computer, agree to sign electronically, and sign. No account is needed. The signed PDF comes back to this loop with a certificate page.</p>'+(m.missing?'<p class="small" style="color:var(--bad)">'+m.missing+' document'+(m.missing>1?'s have':' has')+' no PDF attached, so '+(m.missing>1?'they were':'it was')+' left out of the links.</p>':'')+'<div class="sr-list">'+signRowsHTML(list,m.loop)+'</div><p class="small muted">Email and Text open your own mail or messages app with the link filled in, so it comes from you. People in later steps can be sent their link now; it opens once the earlier step is done.</p>','<button class="btn primary" data-a="modal-close">Done</button>')}
   if(m.type==='confirm'){h=shell(m.title,'<p>'+esc(m.text)+'</p>','<button class="btn ghost" data-a="modal-close">Cancel</button><button class="btn primary" data-a="confirm-yes">'+esc(m.yes||'Confirm')+'</button>')}
   root.innerHTML=h;root.dataset.key=m.type+(m.loop||'')+(m.doc||'');if(keepScroll){const nb=root.querySelector('.modal-b');if(nb)nb.scrollTop=keepScroll}
   if(!m._focused){m._focused=true;const f=root.querySelector('#pf-name,#part-q,#note-text,#ad-name,#prompt-v,#cpw1');if(f)setTimeout(()=>f.focus(),20)}
@@ -967,9 +1067,11 @@ function render(){
   else if(r.name==='templates')main=viewTemplates();
   else if(r.name==='reports')main=viewReports();
   else if(r.name==='activity')main=viewActivity();
+  else if(r.name==='notifications')main=viewNotifications();
   else if(r.name==='team')main=viewTeam();
   const a=document.activeElement;const aid=a&&a.id;const pos=aid&&a.selectionStart;const open=[...document.querySelectorAll('details[open]')].map(d=>d.dataset.k);
   app.innerHTML=header(r)+'<main>'+main+'</main>';
+  {const old=document.getElementById('drawer-root');if(old)old.parentNode.removeChild(old);if(r.name==='loops'&&ui.ldrawer){const d=document.createElement('div');d.id='drawer-root';d.innerHTML=filterDrawer(loops().map(x=>({r:x,l:x.data})));document.body.appendChild(d)}}
   if(aid&&!ui.modal){const el=document.getElementById(aid);if(el&&el.tagName==='INPUT'&&!['checkbox','file','date'].includes(el.type)){el.focus();try{if(pos!=null)el.setSelectionRange(pos,pos)}catch(e){}}}
   if(ui.modal&&ui.modal.type==='doc'&&!document.querySelector('#modal-root input:focus'))renderModal();
 }
@@ -1012,7 +1114,20 @@ const A={
   'auth-mode':el=>{ui.authMode=el.dataset.k;ui.authErr='';ui.authOk='';render()},
   'load-starter':async()=>{if(!isAdmin())return;toast('Loading starter templates…');const recs=starterRecords().filter(r=>!getR(r.id));for(const r of recs){R.set(r.id,Object.assign({version:1,created_by:ME.email,updated_by:ME.email,created_at:new Date().toISOString(),updated_at:new Date().toISOString()},r));const res=await D.insert(r);if(res.ok)R.set(r.id,res.rec)}await logAct('template','loaded the starter templates ('+recs.length+' items)',null,null);render();toast('Starter templates ready')},
   'loops-filter':el=>{ui.lf=el.dataset.k;render()},
-  'loops-clear':()=>{ui.lf='all';ui.lq='';render()},
+  'loops-clear':()=>{ui.lf='all';ui.lq='';ui.lfx={arch:'hide',types:[],stages:[]};render()},
+  'nt-read':(el,e)=>{if(e.target.closest('a,button'))return;const id=el.dataset.id;const r=getR(id);if(r&&r.kind==='notification'&&!(r.data.readBy||[]).includes(ME.email))mutate(id,d=>{d.readBy=(d.readBy||[]).concat(ME.email)},false);el.classList.remove('unread')},
+  'nt-doc':el=>{ui.modal={type:'doc',loop:el.dataset.loop,doc:el.dataset.doc};renderModal()},
+  'nt-loop-clear':()=>{ui.nloop=null;render()},
+  'nt-all-read':()=>{setSeen();kind('notification').filter(n=>(n.data.to||[]).includes(ME.email)&&!(n.data.readBy||[]).includes(ME.email)).forEach(n=>mutate(n.id,d=>{d.readBy=(d.readBy||[]).concat(ME.email)},false));render();toast('All caught up');SND.play('pop')},
+  'pop-close-nav':()=>{ui.pop=null},
+  'loops-dir':()=>{ui.ldir=ui.ldir==='asc'?'desc':'asc';render()},
+  'lf-open':()=>{ui.ldrawer=true;render();setTimeout(()=>{const d=document.querySelector('.drawer');if(d)d.focus&&d.querySelector('button,input').focus()},30)},
+  'lf-close':()=>{ui.ldrawer=false;render()},
+  'lf-arch':el=>{ui.lfx.arch=el.dataset.k;render()},
+  'lf-clear':()=>{ui.lfx={arch:'hide',types:[],stages:[]};ui.lf='all';render()},
+  'lf-save':()=>{const fx=clone(ui.lfx);ui.ldrawer=false;render();promptBox({title:'Save filters',label:'Name this filter',value:'',placeholder:'e.g. My listings under contract',yes:'Save',then:v=>{const a=savedFilters();a.push({name:v.slice(0,40),fx});storeFilters(a);ui.ldrawer=true;render();toast('Saved filter "'+v.slice(0,40)+'"')}})},
+  'lf-use':el=>{const f=savedFilters()[+el.dataset.k];if(!f)return;ui.lfx=Object.assign({arch:'hide',types:[],stages:[]},clone(f.fx));ui.lf='all';ui.ldrawer=false;render();toast('Filter: '+f.name)},
+  'lf-del':el=>{const a=savedFilters();a.splice(+el.dataset.k,1);storeFilters(a);render()},
   'lview':el=>{ui.lview=el.dataset.k;render()},
   'start-loop':()=>{ui.draft=freshDraft()},
   'wiz-type':el=>{const d=ui.draft;d.type=el.dataset.k;const t=kind('loop_template').find(x=>x.data.type===d.type&&x.data.enabled!==false);d.template=t?t.id:'';render()},
@@ -1031,6 +1146,27 @@ const A={
   'fe-edit':()=>{const m=ui.modal;const l=getR(m.loop).data;const doc=findLoopDoc(l,m.doc).d;m.edit=true;m.fields=clone(doc.fields||[]);m.ops=newOps();m.sel=null;m.place=null;const r=doc.route.find(x=>x.perm!=='View Only');const sp=l.people.find(p=>SIGNER_ROLES.includes(p.role));m.who=r?r.pid:(sp?sp.pid:'');renderModal()},
   'fe-done':()=>{const m=ui.modal;flushFields(m);m.edit=false;m.place=null;m.sel=null;m.menu=false;removeGhost();renderModal()},
   'fe-menu':()=>{ui.modal.menu=!ui.modal.menu;renderModal()},
+  'fe-detect':()=>detectFormFields(),
+  'lc-price':el=>{const r=getR(el.dataset.id);promptBox({title:'Price',label:(r.data.type==='Listing'?'List price':r.data.type==='Lease'?'Monthly rent':'Purchase price')+' for '+r.data.name,value:r.data.details.price?String(r.data.details.price):'',inputmode:'decimal',placeholder:'e.g. 450000',yes:'Save',then:v=>{const n=Number(String(v).replace(/[^\d.]/g,''));if(!n){toast('Enter a number, like 450000');return}const old=r.data.details.price;mutate(r.id,d=>{d.details.price=n},{action:'details',summary:'set the price of "'+r.data.name+'" to '+money(n)+(old?' (was '+money(old)+')':'')});SND.play('pop')}})},
+  'lc-closing':el=>{const r=getR(el.dataset.id);promptBox({title:'Closing date',label:'Closing date for '+r.data.name,value:r.data.details.closeDate||'',inputType:'date',yes:'Save',then:v=>{if(!/^\d{4}-\d{2}-\d{2}$/.test(v)){toast('Pick a date');return}mutate(r.id,d=>{d.details.closeDate=v},{action:'details',summary:'set the closing date of "'+r.data.name+'" to '+fmtDay(v)});SND.play('pop')}})},
+  'lc-archive':el=>{const r=getR(el.dataset.id);const sts=STATUSES[r.data.type]||STATUSES.Other;const arch=stageIdx(r.data)===4;
+    if(arch){const back=r.data.prevStatus&&sts.includes(r.data.prevStatus)&&r.data.prevStatus!=='Archived'?r.data.prevStatus:sts[0];mutate(r.id,d=>{d.status=back;delete d.prevStatus},{action:'status',summary:'unarchived "'+r.data.name+'" (back to '+back+')'});toast('Unarchived')}
+    else{mutate(r.id,d=>{d.prevStatus=d.status;d.status=sts[4]},{action:'status',summary:'archived "'+r.data.name+'"'});toast('Archived. Find it under Filters › Archived.');SND.play('drop')}},
+  'lc-bell':el=>{ui.nloop=el.dataset.id;location.hash='notifications'},
+  'pf-menu':()=>{ui.modal.fmenu=!ui.modal.fmenu;renderModal()},
+  'fill-toggle':async el=>{const m=ui.modal;const r=getR(m.loop);const {d}=findLoopDoc(r.data,m.doc);const f=d&&(d.fields||[]).find(x=>x.id===el.dataset.fid);if(!f)return;
+    if(f.type==='radio'&&!f.value&&f.src){const grp=f.src;await mutate(r.id,x=>{const t=findLoopDoc(x,m.doc).d;(t.fields||[]).forEach(g=>{if(g.type==='radio'&&g.src===grp)g.value=g.id===f.id})},{action:'doc',summary:'chose an option for "'+grp+'" on "'+d.name+'"'});renderModal();return}
+    await setFieldValue(m.loop,m.doc,f.id,!f.value);renderModal()},
+  'pf-download':async()=>{const m=ui.modal;m.fmenu=false;renderModal();const doc=findLoopDoc(getR(m.loop).data,m.doc).d;toast('Preparing the PDF…');
+    try{const blob=await buildPdf(doc);const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=doc.name.replace(/[\\/:*?"<>|]+/g,'-')+'.pdf';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000);toast('Downloaded '+a.download);logAct('doc','downloaded "'+doc.name+'"',{kind:'loop',id:m.loop},null)}catch(e){console.warn(e);toast('Could not build the PDF: '+(e.message||e))}},
+  'pf-print':async()=>{const m=ui.modal;m.fmenu=false;renderModal();const doc=findLoopDoc(getR(m.loop).data,m.doc).d;toast('Preparing to print…');
+    try{const blob=await buildPdf(doc);const url=URL.createObjectURL(blob);const fr=document.createElement('iframe');fr.style.cssText='position:fixed;right:0;bottom:0;width:0;height:0;border:0';fr.src=url;document.body.appendChild(fr);
+      fr.onload=()=>{try{fr.contentWindow.focus();fr.contentWindow.print()}catch(e){window.open(url,'_blank')}setTimeout(()=>{fr.remove();URL.revokeObjectURL(url)},120000)}}catch(e){console.warn(e);toast('Could not build the PDF: '+(e.message||e))}},
+  'pf-template':async()=>{const m=ui.modal;m.fmenu=false;renderModal();const doc=findLoopDoc(getR(m.loop).data,m.doc).d;const folders=kind('doc_folder');
+    promptBox({title:'Save to templates',label:'Template name',value:doc.name,yes:'Save',options:null,then:async v=>{const name=String(v||'').trim()||doc.name;
+      const fields=(doc.fields||[]).filter(f=>!f.flat).map(f=>Object.assign({},f,{id:rid('fld'),who:''}));
+      await create('doc',{name,folder:(folders.find(f=>f.data.system)||folders[0]||{}).id||'',required:!!doc.required,provider:'eKey Real Estate',file:doc.file,fields,added:Date.now()},'saved "'+name+'" to the document library, with '+fields.length+' field'+(fields.length===1?'':'s'),'doc');
+      toast('Saved "'+name+'" to Templates › Documents');ui.modal={type:'doc',loop:m.loop,doc:m.doc};renderModal()}})},
   'fe-pick':el=>{startPlacing(el.dataset.k)},
   'fe-del':()=>{deleteSelectedField()},
   'open-submit':el=>{const r=getR(el.dataset.id);const l=r.data;const fs=l.folders.filter(f=>f.docs.length&&!f.docs.every(x=>x.review==='Approved'));const wf=(fs[0]&&fs[0].workflow)||(kind('workflow')[0]||{}).id||'';ui.modal={type:'submit',loop:r.id,folders:fs.map(f=>f.id),wf,note:''};renderModal()},
@@ -1049,10 +1185,10 @@ const A={
   'ad-libf':el=>{ui.modal.libFolder=el.dataset.k;renderModal()},
   'ad-pick':el=>{const m=ui.modal;const k=el.dataset.k;m.sel=m.sel.includes(k)?m.sel.filter(x=>x!==k):m.sel.concat(k);renderModal()},
   'ad-add':async()=>{const m=ui.modal;const r=getR(m.loop);const fid=m.folder||r.data.folders[0].id;const libs=m.sel.map(getR).filter(Boolean);ui.modal=null;renderModal();ui.tab='documents';
-    await mutate(r.id,d=>{const f=d.folders.find(x=>x.id===fid)||d.folders[0];libs.forEach(x=>f.docs.push({id:rid('doc'),name:x.data.name,required:!!x.data.required,status:'Draft',review:null,route:[],signed:[],signedAt:{},file:x.data.file||null,pages:3,updated:Date.now()}))},{action:'doc',summary:'added '+libs.map(x=>'"'+x.data.name+'"').join(', ')+' to "'+r.data.name+'"'});toast(libs.length+' document'+(libs.length>1?'s':'')+' added')},
+    await mutate(r.id,d=>{const f=d.folders.find(x=>x.id===fid)||d.folders[0];libs.forEach(x=>f.docs.push({id:rid('doc'),name:x.data.name,required:!!x.data.required,status:'Draft',review:null,route:[],signed:[],signedAt:{},file:x.data.file||null,fields:(x.data.fields||[]).map(f=>Object.assign({},f,{id:rid('fld')})),pages:3,updated:Date.now()}))},{action:'doc',summary:'added '+libs.map(x=>'"'+x.data.name+'"').join(', ')+' to "'+r.data.name+'"'});toast(libs.length+' document'+(libs.length>1?'s':'')+' added')},
   'open-doc':el=>{ui.modal={type:'doc',loop:el.dataset.id,doc:el.dataset.doc};renderModal()},
   'doc-form':()=>{ui.modal.form=!ui.modal.form;renderModal()},
-  'doc-share':()=>{const m=ui.modal;openShare(m.loop,m.doc);renderModal()},
+  'doc-share':()=>{const m=ui.modal;openShare(m.loop,[m.doc]);renderModal()},
   'doc-req':()=>{const m=ui.modal;const r=getR(m.loop);const {d}=findLoopDoc(r.data,m.doc);mutate(r.id,x=>{const t=findLoopDoc(x,m.doc).d;t.required=!t.required},{action:'doc',summary:'marked "'+d.name+'" as '+(d.required?'optional':'required')+' in "'+r.data.name+'"'}).then(()=>renderModal())},
   'doc-delete':()=>{const m=ui.modal;const r=getR(m.loop);const {d}=findLoopDoc(r.data,m.doc);confirmBox('Remove document','Remove "'+d.name+'" from this loop? The activity log keeps a record.','Remove',()=>mutate(r.id,x=>{x.folders.forEach(f=>f.docs=f.docs.filter(y=>y.id!==m.doc))},{action:'doc',summary:'removed "'+d.name+'" from "'+r.data.name+'"'}))},
   'sign-as':el=>{const m=ui.modal;ui.modal={type:'adopt',loop:m.loop,doc:m.doc,pid:el.dataset.pid,name:person(el.dataset.pid).name,consent:false};renderModal()},
@@ -1060,13 +1196,25 @@ const A={
   'adopt-sign':async()=>{const m=ui.modal;const r=getR(m.loop);const c=person(m.pid);const {d}=findLoopDoc(r.data,m.doc);let completed=false,next=null;
     ui.modal={type:'doc',loop:m.loop,doc:m.doc};renderModal();
     await mutate(r.id,x=>{const doc=findLoopDoc(x,m.doc).d;if(!doc.signed.includes(m.pid))doc.signed.push(m.pid);doc.signedAt=doc.signedAt||{};doc.signedAt[m.pid]={at:Date.now(),by:ME.email,name:m.name};doc.updated=Date.now();const need=doc.route.filter(q=>q.perm!=='View Only');if(need.every(q=>doc.signed.includes(q.pid))){doc.status='Signed';completed=true}else{const rest=need.filter(q=>!doc.signed.includes(q.pid));next=Math.min(...rest.map(q=>q.step))}},{action:'signed',summary:'recorded '+c.name+' signing "'+d.name+'" in "'+r.data.name+'"'});
-    if(completed){notifyEmails([r.data.agent],d.name+' is fully signed in '+r.data.name,r.id);toast(d.name+' is fully signed')}else toast(c.name+' signed'+(next?'. Step '+next+' is next':''));renderModal()},
+    if(completed){notifyEmails([r.data.agent],d.name+' is fully signed in '+r.data.name,r.id);toast(d.name+' is fully signed')}else toast(c.name+' signed'+(next?'. Step '+next+' is next':''));
+    const mine=signReqsFor(r.id,m.doc).filter(x=>x.pid===m.pid&&['ready','opened','waiting'].includes(x.status)&&(x.doc_ids||[]).length===1);for(const x of mine){await D.setSign(x.token,{status:'void'});D.signEvent(x.token,r.id,'recorded as signed in the app')}
+    if(next)for(const x of signReqsFor(r.id,m.doc).filter(x=>x.status==='waiting'&&x.step<=next))await D.setSign(x.token,{status:'ready'});
+    renderModal()},
   'share-send':async()=>{const m=ui.modal;const r=getR(m.loop);const steps=m.steps.filter(x=>x.length);const route=steps.flatMap((st,i)=>st.map(pid=>({pid,perm:m.perm[pid]||'Can Sign',step:i+1})));
     if(!m.docs.length){toast('Add at least one document to the packet');return}if(!route.length){toast('Put at least one person in a step');return}
     const byId=Object.fromEntries(allDocs(r.data).map(x=>[x.doc.id,x.doc]));const names=m.docs.map(x=>byId[x].name);const pk=rid('pk');const docs=m.docs.slice();ui.modal=null;renderModal();ui.tab='documents';ui.docSel=null;
     const stepText=steps.map((st,i)=>'step '+(i+1)+': '+st.map(pid=>person(pid).name+' ('+(m.perm[pid]||'Can Sign')+')').join(' + ')).join('; ');
     await mutate(r.id,d=>{d.packets=(d.packets||[]).concat({id:pk,name:'Packet '+((d.packets||[]).length+1),docs,route,msg:m.msg,at:Date.now(),by:ME.email});docs.forEach((x,i)=>{const doc=findLoopDoc(d,x).d;if(!doc)return;doc.status=route.some(q=>q.perm!=='View Only')?'Shared':'Draft';doc.route=route;doc.signed=[];doc.signedAt={};doc.packet={id:pk,pos:i+1,of:docs.length};doc.updated=Date.now();if(doc.review==='Approved')doc.review=null})},{action:'shared',summary:'shared a packet of '+names.length+' in "'+r.data.name+'": '+names.map((n,i)=>(i+1)+'. '+n).join(', ')+'. Order: '+stepText});
     notifyEmails(route.filter(q=>q.pid.startsWith('m:')&&q.step===1).map(q=>q.pid.slice(2)),memberName(ME.email)+' shared '+names.length+' document'+(names.length>1?'s':'')+' for you to sign in '+r.data.name,r.id);
+    const withFile=docs.filter(x=>byId[x]&&byId[x].file);
+    const signers=route.filter(q=>q.perm!=='View Only');
+    if(D.mode==='live'||D.mode==='preview'){
+      if(!withFile.length){toast('Shared. Attach the PDFs to send them for e-signature.');return}
+      const first=Math.min(...signers.map(q=>q.step));
+      const rows=signers.map(q=>{const c=person(q.pid);return{token:newToken(),loop_id:r.id,packet_id:pk,doc_ids:withFile,pid:q.pid,signer_name:c.name||'Signer',signer_email:c.email||null,step:q.step,status:q.step===first?'ready':'waiting'}});
+      if(rows.length){const res=await D.addSign(rows);if(!res.ok){toast('Shared, but the signing links could not be created: '+friendlyErr(res.error));return}rows.forEach(x=>SIGNREQ.set(x.token,Object.assign({created_by:ME.email,created_at:new Date().toISOString()},x)));for(const x of rows)D.signEvent(x.token,r.id,'sent');
+        ui.modal={type:'links',loop:r.id,packet:pk,missing:withFile.length<docs.length?docs.length-withFile.length:0};renderModal();SND.play('sent');return}
+    }
     toast(steps.length>1?'Shared. Step 1 signs first':'Shared')},
   'open-add-participant':el=>{ui.modal={type:'participant',loop:el.dataset.id,sel:null,role:'Buyer',q:''};renderModal()},
   'part-pick':el=>{const m=ui.modal;m.sel=el.dataset.id;const c=person(m.sel);if(c.role&&ROLES.includes(c.role))m.role=c.role;renderModal()},
@@ -1102,7 +1250,7 @@ const A={
   'lib-del':el=>{const r=getR(el.dataset.id);confirmBox('Delete document','Delete "'+r.data.name+'" from the library? Loops that already use it keep their copy.','Delete',()=>removeRec(r.id,'deleted "'+r.data.name+'" from the document library'))},
   'lib-to-loop':el=>{const x=getR(el.dataset.id);ui.modal={type:'pick-loop',lib:x.id,name:x.data.name,sel:null};renderModal()},
   'pl-pick':el=>{ui.modal.sel=el.dataset.id;renderModal()},
-  'pl-add':async()=>{const m=ui.modal;const r=getR(m.sel);const x=getR(m.lib);ui.modal=null;renderModal();await mutate(r.id,d=>{d.folders[0].docs.push({id:rid('doc'),name:x.data.name,required:!!x.data.required,status:'Draft',review:null,route:[],signed:[],signedAt:{},file:x.data.file||null,pages:3,updated:Date.now()})},{action:'doc',summary:'added "'+x.data.name+'" to "'+r.data.name+'"'});toast('Added to '+r.data.name)},
+  'pl-add':async()=>{const m=ui.modal;const r=getR(m.sel);const x=getR(m.lib);ui.modal=null;renderModal();await mutate(r.id,d=>{d.folders[0].docs.push({id:rid('doc'),name:x.data.name,required:!!x.data.required,status:'Draft',review:null,route:[],signed:[],signedAt:{},file:x.data.file||null,fields:(x.data.fields||[]).map(f=>Object.assign({},f,{id:rid('fld')})),pages:3,updated:Date.now()})},{action:'doc',summary:'added "'+x.data.name+'" to "'+r.data.name+'"'});toast('Added to '+r.data.name)},
   'open-file':async el=>{const u=await D.fileUrl(el.dataset.path);if(u){const a=document.createElement('a');a.href=u;a.target='_blank';a.rel='noopener';document.body.appendChild(a);a.click();a.remove()}else toast('Could not open the file.')},
   'tl-del':el=>{const r=getR(el.dataset.id);confirmBox('Delete task list','Delete "'+r.data.name+'"?','Delete',async()=>{await removeRec(r.id,'deleted task list "'+r.data.name+'"');kind('loop_template').filter(t=>t.data.taskLists.includes(r.id)).forEach(t=>mutate(t.id,d=>{d.taskLists=d.taskLists.filter(x=>x!==r.id)},false))})},
   'tl-rm-item':el=>{const r=getR(el.dataset.id);const it=r.data.items.find(x=>x.id===el.dataset.k);mutate(r.id,d=>{d.items=d.items.filter(x=>x.id!==el.dataset.k)},{action:'template',summary:'removed "'+it.title+'" from task list "'+r.data.name+'"'})},
@@ -1118,6 +1266,11 @@ const A={
   'wf-rm-stage':el=>{const w=getR(el.dataset.id).data;const s=w.stages.find(x=>x.id===el.dataset.k);confirmBox('Remove stage','Remove "'+s.name+'" from this workflow?','Remove',()=>wfMut(el.dataset.id,x=>{x.stages=x.stages.filter(y=>y.id!==s.id)},'removed stage "'+s.name+'" from'))},
   'mem-remove':el=>{const e=el.dataset.email;confirmBox('Remove from team','Remove '+memberName(e)+' ('+e+')? They will lose access immediately.','Remove',async()=>{const res=await D.removeMember(e);if(!res.ok){toast(friendlyErr(res.error));return}MEMBERS=MEMBERS.filter(m=>lc(m.email)!==lc(e));await logAct('member','removed '+memberName(e)+' ('+e+') from the team',null,[{path:e,from:'team member',to:null}]);render()})},
   'snd-toggle':()=>{SND.set(!SND.on());if(SND.on())SND.play('pop');renderHeaderOnly()},
+  'sl-email':async el=>{const x=SIGNREQ.get(el.dataset.t);if(!x||!x.signer_email)return;const m=signMessage(x);openExternal('mailto:'+encodeURIComponent(x.signer_email)+'?subject='+encodeURIComponent(m.subject)+'&body='+encodeURIComponent(m.body));D.signEvent(x.token,x.loop_id,'emailed');await logAct('sign','emailed a signing link to '+x.signer_name+(x.signer_email?' ('+x.signer_email+')':''),{kind:'loop',id:x.loop_id},null)},
+  'sl-text':async el=>{const x=SIGNREQ.get(el.dataset.t);if(!x)return;const c=person(x.pid);const m=signMessage(x);openExternal('sms:'+(c.phone?encodeURIComponent(c.phone):'')+'?&body='+encodeURIComponent(m.subject+'. '+signLink(x.token)));D.signEvent(x.token,x.loop_id,'texted');await logAct('sign','texted a signing link to '+x.signer_name,{kind:'loop',id:x.loop_id},null)},
+  'sl-copy':async el=>{const x=SIGNREQ.get(el.dataset.t);if(!x)return;try{await navigator.clipboard.writeText(signLink(x.token));toast('Signing link for '+x.signer_name+' copied')}catch(e){ui.modal={type:'prompt',title:'Copy this link',label:'Signing link for '+x.signer_name,value:signLink(x.token),ro:true};renderModal()}D.signEvent(x.token,x.loop_id,'link copied')},
+  'sl-void':el=>{const x=SIGNREQ.get(el.dataset.t);if(!x)return;const back=ui.modal;confirmBox('Cancel this signing link?','The link for '+x.signer_name+' will stop working. You can share the document again to send a new one.','Cancel link',async()=>{await D.setSign(x.token,{status:'void'});x.status='void';D.signEvent(x.token,x.loop_id,'voided');await logAct('sign','cancelled the signing link for '+x.signer_name,{kind:'loop',id:x.loop_id},null);ui.modal=back;renderModal()})},
+  'sl-audit':async()=>{const m=ui.modal;const toks=signReqsFor(m.loop,m.doc).map(x=>x.token);m.audit='loading';renderModal();m.audit=await D.signEvents(toks);renderModal()},
   'modal-close':()=>{if(ui.modal&&ui.modal.forced)return;closeModal()},
   'modal-scrim':(el,e)=>{if(e.target===el&&!el.dataset.locked)closeModal()}
 };
@@ -1138,6 +1291,14 @@ async function saveMemberField(email,patch,summary,changes){
 }
 function selectText(id){const el=document.getElementById(id);if(!el)return;const r=document.createRange();r.selectNodeContents(el);const s=getSelection();s.removeAllRanges();s.addRange(r)}
 
+function vizTip(e){const t=e.target.closest&&e.target.closest('.vhit');let tip=document.getElementById('viz-tip');
+  document.querySelectorAll('.vhit.on').forEach(x=>{if(x!==t)x.classList.remove('on')});
+  if(!t){if(tip)tip.hidden=true;return}
+  if(!tip){tip=document.createElement('div');tip.id='viz-tip';tip.setAttribute('role','tooltip');document.body.appendChild(tip)}
+  t.classList.add('on');tip.innerHTML=t.dataset.tip;tip.hidden=false;const r=t.getBoundingClientRect();const x=e.clientX||r.left+r.width/2,y=e.clientY||r.top+20;
+  const tw=tip.offsetWidth,th=tip.offsetHeight;tip.style.left=Math.max(8,Math.min(innerWidth-tw-8,x+14))+'px';tip.style.top=Math.max(8,Math.min(innerHeight-th-8,y-th-12))+'px'}
+let vizNarrow=innerWidth<640;window.addEventListener('resize',()=>{const n=innerWidth<640;if(n!==vizNarrow){vizNarrow=n;if(ui.screen==='app'&&route().name==='reports')render()}});
+document.addEventListener('pointermove',vizTip);document.addEventListener('focusin',vizTip);document.addEventListener('scroll',()=>{const t=document.getElementById('viz-tip');if(t)t.hidden=true},true);
 document.addEventListener('click',e=>{
   if(fieldClick(e))return;
   const el=e.target.closest('[data-a]');
@@ -1149,13 +1310,17 @@ document.addEventListener('click',e=>{
 });
 document.addEventListener('keydown',e=>{
   if(fieldKey(e)||handleKeyMove(e))return;
-  if(e.key==='Escape'){if(ui.modal&&ui.modal.forced)return;if(ui.modal)closeModal();else if(ui.pop){ui.pop=null;renderHeaderOnly()}}
+  if(e.key==='Escape'){if(ui.modal&&ui.modal.forced)return;if(ui.modal)closeModal();else if(ui.pop){ui.pop=null;renderHeaderOnly()}else if(ui.ldrawer){ui.ldrawer=false;render()}}
   if(e.key==='Enter'&&e.target.matches&&e.target.matches('tr[data-a]'))A[e.target.dataset.a](e.target,e);
 });
 
 const C={
   'loops-q':el=>{ui.lq=el.value;render()},
   'loops-sort':el=>{ui.ls=el.value;render()},
+  'rep-tf':el=>{ui.rtf=el.value;render()},
+  'nt-range':el=>{ui.nrange=el.value==='all'?'all':Number(el.value);render()},
+  'lf-type':el=>{const a=ui.lfx.types;const k=el.dataset.k;ui.lfx.types=el.checked?a.concat(k):a.filter(x=>x!==k);render()},
+  'lf-stage':el=>{const a=ui.lfx.stages;const k=el.dataset.k;ui.lfx.stages=el.checked?a.concat(k):a.filter(x=>x!==k);render()},
   'people-q':el=>{ui.pq=el.value;render()},
   'act-filter':el=>{ui.actFilter=el.value;render()},
   'act-who':el=>{ui.actWho=el.value;render()},
@@ -1181,6 +1346,7 @@ const C={
   'share-perm':el=>{ui.modal.perm[el.dataset.id]=el.value},
   'doc-sel':el=>{const lp=el.dataset.loop;if(!ui.docSel||ui.docSel.loop!==lp)ui.docSel={loop:lp,ids:[]};ui.docSel.ids=el.checked?ui.docSel.ids.concat(el.dataset.id):ui.docSel.ids.filter(x=>x!==el.dataset.id);render()},
   'fe-who':el=>{ui.modal.who=el.value},
+  'fill-val':el=>{const m=ui.modal;if(m&&m.type==='doc')setFieldValue(m.loop,m.doc,el.dataset.fid,el.value)},
   'fe-f-who':el=>{const f=selField();if(!f)return;f.who=el.value;f.name=FT[f.type].label+(f.who?' for '+person(f.who).name:'');ui.modal.ops.changed++;queueFieldSave();renderModal()},
   'fe-f-val':el=>{const f=selField();if(!f)return;f.value=el.value;ui.modal.ops.changed++;queueFieldSave();renderModal()},
   'fe-f-on':el=>{const f=selField();if(!f)return;f.value=el.checked;ui.modal.ops.changed++;queueFieldSave();renderModal()},
@@ -1386,10 +1552,11 @@ const FT={
   name:{label:'Name',key:'N',w:180,h:26},
   check:{label:'Checkbox',key:'C',w:22,h:22},
   radio:{label:'Radio Button',key:'R',w:22,h:22},
-  strike:{label:'Strikethrough',key:'X',w:240,h:10}
+  strike:{label:'Strikethrough',key:'X',w:240,h:10},
+  white:{label:'Whiteout',key:'W',w:200,h:26}
 };
 const FKEY=Object.fromEntries(Object.entries(FT).map(([k,v])=>[v.key.toLowerCase(),k]));
-function fieldIcon(k){const g={sig:'<path d="M3 17c3-6 5-9 6-8s-2 7 0 7 3-5 5-5-1 4 1 4 3-2 6-2"/><path d="M3 21h18"/>',init:'<path d="M6 18V6M10 18l4-12 4 12M11.5 14h5"/>',text:'<path d="M5 6h14M12 6v13"/>',date:'<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/>',name:P.user,check:'<rect x="4" y="4" width="16" height="16" rx="3"/><path d="m8 12 3 3 5-6"/>',radio:'<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3.5"/>',strike:'<path d="M4 12h16M8 6h8M7 18h10"/>'}[k];return '<svg class="i sm" viewBox="0 0 24 24" aria-hidden="true">'+g+'</svg>'}
+function fieldIcon(k){const g={sig:'<path d="M3 17c3-6 5-9 6-8s-2 7 0 7 3-5 5-5-1 4 1 4 3-2 6-2"/><path d="M3 21h18"/>',init:'<path d="M6 18V6M10 18l4-12 4 12M11.5 14h5"/>',text:'<path d="M5 6h14M12 6v13"/>',date:'<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/>',name:P.user,check:'<rect x="4" y="4" width="16" height="16" rx="3"/><path d="m8 12 3 3 5-6"/>',radio:'<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3.5"/>',strike:'<path d="M4 12h16M8 6h8M7 18h10"/>',white:'<rect x="3" y="7" width="18" height="10" rx="2"/><path d="M7 12h10" stroke-dasharray="2 2"/>'}[k];return '<svg class="i sm" viewBox="0 0 24 24" aria-hidden="true">'+g+'</svg>'}
 const pdfCache={};
 function loadScript(src){return new Promise((res,rej)=>{const s=document.createElement('script');s.src=src;s.onload=res;s.onerror=()=>rej(new Error('Could not load '+src));document.head.appendChild(s)})}
 async function pdfLib(){if(!window.pdfjsLib){await loadScript('vendor/pdf.min.js');window.pdfjsLib.GlobalWorkerOptions.workerSrc='vendor/pdf.worker.min.js'}return window.pdfjsLib}
@@ -1433,10 +1600,38 @@ function fieldHTML(f,doc,l,m){
   else if(f.type==='text')inner='<span class="fv'+(f.value?'':' ph')+'">'+esc(f.value||'Text')+'</span>';
   else if(f.type==='check')inner=f.value?'<span class="fv ck">✓</span>':'';
   else if(f.type==='radio')inner=f.value?'<span class="fv rd"></span>':'';
+  const fill=!m.edit&&canFill(f,doc);
+  if(fill&&(f.type==='text'||f.type==='name'))inner='<input class="fill-in" data-c="fill-val" data-fid="'+f.id+'" value="'+esc(f.value||'')+'" placeholder="'+esc(f.type==='name'?(who?who.name:'Name'):'Type here')+'" aria-label="'+esc((f.src||FT[f.type].label)+(who?' for '+who.name:''))+'">';
+  if(fill&&(f.type==='check'||f.type==='radio'))inner='<button class="fill-tog" data-a="fill-toggle" data-fid="'+f.id+'" aria-pressed="'+(f.value?'true':'false')+'" aria-label="'+esc(f.src||FT[f.type].label)+'">'+inner+'</button>';
   const sel=m.edit&&m.sel===f.id;
-  return '<div class="fld f-'+f.type+(signed?' done':'')+(sel?' sel':'')+(f.required===false?' opt':'')+'" data-fid="'+f.id+'" style="--fc:'+col+';left:'+(f.x*100)+'%;top:'+(f.y*100)+'%;width:'+(f.w*100)+'%;height:'+(f.h*100)+'%" title="'+esc(FT[f.type].label+(who?' for '+who.name:''))+'">'+inner+(m.edit?'<i class="rz" data-rz aria-hidden="true"></i>':'')+'</div>';
+  return '<div class="fld f-'+f.type+(signed?' done':'')+(sel?' sel':'')+(f.required===false?' opt':'')+(fill?' fillable':'')+(f.src?' src':'')+(f.flat?' flat':'')+'" data-fid="'+f.id+'" style="--fc:'+col+';left:'+(f.x*100)+'%;top:'+(f.y*100)+'%;width:'+(f.w*100)+'%;height:'+(f.h*100)+'%" title="'+esc(FT[f.type].label+(who?' for '+who.name:''))+'">'+inner+(m.edit?'<i class="rz" data-rz aria-hidden="true"></i>':'')+'</div>';
 }
 const newOps=()=>({placed:0,moved:0,resized:0,removed:0,changed:0});
+// team members can type into text boxes and tick boxes that are not for a client
+function canFill(f,doc){return !f.flat&&doc.status!=='Signed'&&['text','name','check','radio'].includes(f.type)&&(!f.who||String(f.who).startsWith('m:'))}
+async function setFieldValue(loopId,docId,fid,val){const r=getR(loopId);if(!r)return;const {d}=findLoopDoc(r.data,docId);const f=d&&(d.fields||[]).find(x=>x.id===fid);if(!f||f.value===val)return;
+  await mutate(r.id,x=>{const t=findLoopDoc(x,docId).d;const g=t&&(t.fields||[]).find(y=>y.id===fid);if(!g)return false;g.value=val;t.updated=Date.now()},{action:'doc',summary:'filled in "'+(f.src||FT[f.type].label)+'" on "'+d.name+'" in "'+r.data.name+'"'})}
+async function pdfTools(){if(!window.PDFLib)await loadScript('vendor/pdf-lib.min.js');if(!window.EkeyStamp)await loadScript('pdfstamp.js');return{PDFLib:window.PDFLib,Stamp:window.EkeyStamp}}
+async function fileBytes(path){const url=signedUrlCache[path]||await D.fileUrl(path);if(!url)throw new Error('The file is not available.');signedUrlCache[path]=url;const res=await fetch(url);if(!res.ok)throw new Error('Could not download the PDF.');return new Uint8Array(await res.arrayBuffer())}
+async function buildPdf(doc){const {PDFLib,Stamp}=await pdfTools();const bytes=await fileBytes(doc.file.path);
+  const fs=(doc.fields||[]).filter(f=>!f.flat&&(f.type==='white'||f.type==='strike'||(['text','name','check','radio'].includes(f.type)&&f.value)));
+  const out=await Stamp.stamp(PDFLib,bytes,fs,{dropForm:(doc.fields||[]).some(f=>f.src)});return new Blob([out],{type:'application/pdf'})}
+async function detectFormFields(){const m=ui.modal;if(!m||!m.edit)return;const l=getR(m.loop).data;const doc=findLoopDoc(l,m.doc).d;if(!doc||!doc.file)return;
+  m.detecting=true;renderModal();let added=0,seen=0;
+  try{const lib=await pdfLib();const url=signedUrlCache[doc.file.path]||await D.fileUrl(doc.file.path);const pdf=await lib.getDocument({url}).promise;const rnd=v=>Math.round(v*10000)/10000;
+    for(let i=1;i<=Math.min(pdf.numPages,60);i++){const pg=await pdf.getPage(i);const vp=pg.getViewport({scale:1});const anns=await pg.getAnnotations();
+      for(const a of anns){if(a.subtype!=='Widget'||!a.fieldType||!a.rect)continue;let type=null,value='';
+        if(a.fieldType==='Tx'||a.fieldType==='Ch'){type='text';value=Array.isArray(a.fieldValue)?a.fieldValue.join(', '):(a.fieldValue||'')}
+        else if(a.fieldType==='Btn'){if(a.pushButton)continue;if(a.radioButton){type='radio';value=a.fieldValue!=null&&a.fieldValue===a.buttonValue}else{type='check';value=!!a.fieldValue&&a.fieldValue!=='Off'}}
+        else if(a.fieldType==='Sig')type='sig';if(!type)continue;seen++;
+        const [x1,y1,x2,y2]=vp.convertToViewportRectangle(a.rect);const x=Math.min(x1,x2)/vp.width,y=Math.min(y1,y2)/vp.height,w=Math.abs(x2-x1)/vp.width,h=Math.abs(y2-y1)/vp.height;
+        if(w<=0||h<=0)continue;
+        if(m.fields.some(f=>(f.page||0)===i-1&&Math.abs(f.x-x)<0.004&&Math.abs(f.y-y)<0.004))continue;
+        m.fields.push({id:rid('fld'),type,name:a.alternativeText||a.fieldName||FT[type].label,src:a.alternativeText||a.fieldName||FT[type].label,page:i-1,x:rnd(x),y:rnd(y),w:rnd(w),h:rnd(h),who:'',required:type==='sig',value:type==='sig'?'':value});added++}}
+    if(added){m.ops.placed+=added;queueFieldSave()}
+    toast(added?'Found '+added+' fillable box'+(added>1?'es':'')+'. Assign signature boxes to a signer, and type into the rest.':seen?'All the form fields in this PDF are already here.':'This PDF has no fillable form fields. Add fields from the menu instead.')}
+  catch(e){console.warn(e);toast('Could not read the form fields in this PDF.')}
+  m.detecting=false;if(ui.modal===m)renderModal()}
 const selField=()=>{const m=ui.modal;return m&&m.fields&&m.fields.find(f=>f.id===m.sel)};
 function queueFieldSave(){clearTimeout(ui.fieldTimer);const m=ui.modal;ui.fieldTimer=setTimeout(()=>flushFields(m),900)}
 async function flushFields(m){
@@ -1508,6 +1703,25 @@ const SND=(()=>{let ctx=null,on=true;try{on=localStorage.getItem('ekey-sound')!=
   };
   return{play(n){if(!on||document.hidden&&n!=='live')return;try{const c=ac();if(c&&c.state==='running'&&S[n])S[n](c)}catch(e){}},on:()=>on,set(v){on=v;try{localStorage.setItem('ekey-sound',v?'on':'off')}catch(e){}}};
 })();
+/* ================= e-sign links ================= */
+function newToken(){const a=new Uint8Array(32);crypto.getRandomValues(a);return 'es_'+btoa(String.fromCharCode(...a)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')}
+function signLink(t){return location.origin+location.pathname.replace(/index\.html$/,'').replace(/\/?$/,'/')+'sign.html#t='+t}
+const SR_LABEL={waiting:['Waiting for earlier step','d-draft'],ready:['Not opened yet','d-shared'],opened:['Opened','d-shared'],signed:['Signed','d-signed'],declined:['Declined','r-returned'],void:['Cancelled','d-draft']};
+function signReqsFor(loopId,docId,packetId){return [...SIGNREQ.values()].filter(x=>x.loop_id===loopId&&(!docId||(x.doc_ids||[]).includes(docId))&&(!packetId||x.packet_id===packetId)).sort((a,b)=>a.step-b.step||String(a.signer_name).localeCompare(b.signer_name))}
+function esignCard(loopId,doc,m){const list=signReqsFor(loopId,doc.id);if(!list.length)return '';
+  const ev=m.audit==='loading'?'<p class="small muted">Loading…</p>':Array.isArray(m.audit)?(m.audit.length?'<ol class="audit">'+m.audit.map(e=>{const x=SIGNREQ.get(e.token);return '<li><b>'+esc(x?x.signer_name:'')+'</b> '+esc(e.event)+'<br><span class="small muted">'+new Date(e.at).toLocaleString()+(e.ip?' · IP '+esc(e.ip):'')+(e.actor&&!String(e.actor).startsWith('client')?' · by '+esc(memberName(e.actor)):'')+'</span></li>'}).join('')+'</ol>':'<p class="small muted">Nothing yet.</p>'):'<button class="btn sm ghost" data-a="sl-audit">Show audit trail</button>';
+  return '<div class="side-card"><h3>Client e-sign</h3><div class="sr-list compact">'+signRowsHTML(list.filter(x=>x.status!=='void'||list.length<4),loopId)+'</div>'+ev+'</div>'}
+function signRowsHTML(list,loopId){
+  if(!list.length)return '<p class="small muted">No signing links yet. Share this document to send one.</p>';
+  return list.map(x=>{const st=SR_LABEL[x.status]||[x.status,''];const live=['ready','opened'].includes(x.status);const canSend=live||x.status==='waiting';
+    return '<div class="sr-row'+(x.status==='void'?' dim':'')+'">'+ava(x.signer_name,30)+'<div class="grow" style="min-width:0"><b>'+esc(x.signer_name)+'</b> <span class="small muted">Step '+x.step+'</span><div class="small muted ell">'+esc(x.signer_email||'No email on file')+'</div><span class="pill '+st[1]+'">'+esc(st[0])+'</span>'+(x.signed_at?' <span class="small muted">'+fmtWhen(x.signed_at)+'</span>':x.opened_at?' <span class="small muted">opened '+fmtWhen(x.opened_at)+'</span>':'')+(x.decline_reason?'<div class="small" style="color:var(--bad)">"'+esc(x.decline_reason)+'"</div>':'')+'</div>'+
+      (canSend?'<div class="sr-act"><button class="btn sm'+(live?' primary':'')+'" data-a="sl-email" data-t="'+esc(x.token)+'"'+(x.signer_email?'':' disabled')+' title="Opens your email app with the link filled in">'+I('send','sm')+'Email</button><button class="btn sm" data-a="sl-text" data-t="'+esc(x.token)+'">Text</button><button class="btn sm ghost" data-a="sl-copy" data-t="'+esc(x.token)+'">Copy link</button><button class="btn sm ghost" data-a="sl-void" data-t="'+esc(x.token)+'" aria-label="Cancel this link">'+I('trash','sm')+'</button></div>':'')+'</div>'}).join('');
+}
+function signMessage(x){const l=getR(x.loop_id);const docs=(x.doc_ids||[]).map(id=>{const f=l&&findLoopDoc(l.data,id).d;return f?f.name:''}).filter(Boolean);
+  const first=String(x.signer_name||'').split(' ')[0]||'there';
+  return{subject:'Please sign: '+(docs.length===1?docs[0]:docs.length+' documents')+(l?' · '+l.data.name:''),
+    body:'Hi '+first+',\n\n'+ME.display_name+' at eKey Real Estate sent you '+(docs.length===1?'a document':docs.length+' documents')+' to sign'+(l?' for '+l.data.name:'')+':\n'+docs.map(d=>'  • '+d).join('\n')+'\n\nOpen this secure link to review and sign on your phone or computer. No account is needed:\n'+signLink(x.token)+'\n\nThis link is private to you and expires in 30 days.\n\nThank you,\n'+ME.display_name+'\neKey Real Estate'}}
+function openExternal(href){const a=document.createElement('a');a.href=href;a.rel='noopener';document.body.appendChild(a);a.click();a.remove()}
 function toast(msg,live){if(live)SND.play('live');else if(!/^(Could not|Wrong|That |The passwords|Pick a)/.test(msg))SND.play('pop');const t=document.getElementById('toast');t.innerHTML=(live?'<span class="toast-live"></span>':'')+esc(msg);t.classList.add('show');clearTimeout(toast._t);toast._t=setTimeout(()=>t.classList.remove('show'),live?4200:2800)}
 
 boot();

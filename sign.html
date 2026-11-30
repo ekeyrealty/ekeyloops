@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Sign documents · eKeyLoops</title>
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#5E5E5E">
+<link rel="icon" type="image/png" sizes="64x64" href="assets/icon-64.png">
+<link rel="apple-touch-icon" href="assets/icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;600&family=Dancing+Script:wght@600&family=Inter:wght@400;500;600;700&family=Sora:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#FAF1E8;--surface:#FFFCF8;--line:#E9D9CA;--ink:#3A3634;--ink-2:#625C58;--muted:#93877E;--orange:#F47B20;--orange-ink:#C2580A;--peach:#F9B47F;--peach-soft:#FDE7D4;--taupe:#AE9A8D;--good:#2F7D4A;--good-soft:#DCEFE2;--bad:#B8402B;--bad-soft:#F8DCD5;
+  --f-d:'Sora',system-ui,sans-serif;--f-b:'Inter',system-ui,sans-serif;--sh:0 1px 2px rgba(90,55,30,.06),0 8px 24px rgba(90,55,30,.08)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#1E1B19;--surface:#292522;--line:#423B35;--ink:#F4EAE1;--ink-2:#CFC1B5;--muted:#9C8F85;--orange:#F7893A;--orange-ink:#FFAE73;--peach-soft:#4A3221;--good:#7CC796;--good-soft:#1F3628;--bad:#F2907C;--bad-soft:#42241E;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#1E1B19;--surface:#292522;--line:#423B35;--ink:#F4EAE1;--ink-2:#CFC1B5;--muted:#9C8F85;--orange:#F7893A;--orange-ink:#FFAE73;--peach-soft:#4A3221;--good:#7CC796;--good-soft:#1F3628;--bad:#F2907C;--bad-soft:#42241E;color-scheme:dark}
+*{box-sizing:border-box}html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 var(--f-b);-webkit-font-smoothing:antialiased;padding-bottom:calc(84px + env(safe-area-inset-bottom))}
+.top{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:10px;padding:10px 16px;background:linear-gradient(100deg,#585858,#8E8E8E 70%,#C08a62);color:#FFF8F2;box-shadow:0 2px 0 var(--orange)}
+.top img{height:30px;width:auto;border-radius:7px;background:#fff;padding:2px 4px}.top b{font-family:var(--f-d);font-size:1rem}.top b span{color:#FBC69A}.top .lock{margin-left:auto;font-size:.78rem;opacity:.85;display:flex;gap:6px;align-items:center}
+.wrap{max-width:880px;margin:0 auto;padding:16px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:14px;box-shadow:var(--sh);padding:18px}
+h1{font-family:var(--f-d);font-size:1.35rem;margin:0 0 6px;line-height:1.25}h2{font-family:var(--f-d);font-size:1.05rem;margin:0 0 8px}
+.muted{color:var(--muted)}.small{font-size:.85rem}
+.btn{appearance:none;border:1px solid var(--line);background:var(--surface);color:var(--ink);font:600 .95rem var(--f-b);border-radius:999px;padding:11px 18px;cursor:pointer;display:inline-flex;align-items:center;gap:8px;justify-content:center;min-height:44px;text-decoration:none}
+.btn.primary{background:linear-gradient(135deg,#F47B20,#F7A266);border-color:transparent;color:#fff;box-shadow:0 6px 18px rgba(244,123,32,.35)}
+.btn[disabled]{opacity:.5;cursor:not-allowed;box-shadow:none}.btn.link{border:0;background:none;color:var(--orange-ink);padding:8px 4px;min-height:auto}
+.btn:focus-visible,.fld:focus-visible,input:focus-visible{outline:3px solid var(--peach);outline-offset:2px}
+.consent{display:flex;gap:12px;align-items:flex-start;padding:14px;border-radius:12px;background:var(--peach-soft);margin:14px 0;cursor:pointer}
+.consent input{width:22px;height:22px;accent-color:var(--orange);flex:none;margin-top:2px}
+.docs-list{margin:10px 0 0;padding:0;list-style:none}.docs-list li{padding:8px 0;border-top:1px solid var(--line);display:flex;gap:8px;align-items:center}
+.doc-h{display:flex;align-items:center;gap:8px;margin:22px 0 10px}.doc-h b{font-family:var(--f-d)}.doc-h .n{margin-left:auto}
+.page{position:relative;background:#fff;border-radius:6px;box-shadow:0 2px 12px rgba(0,0,0,.12);margin:0 0 14px;overflow:hidden}
+.page img{display:block;width:100%;height:auto;user-select:none;-webkit-user-select:none}
+.fld{position:absolute;display:flex;align-items:center;justify-content:center;border-radius:4px;font:600 clamp(8px,1.6vw,13px) var(--f-b);color:#1a2b5a;overflow:hidden;white-space:nowrap}
+.fld.mine{background:rgba(244,123,32,.16);border:2px dashed var(--orange);cursor:pointer;animation:pulse 2.2s ease-in-out infinite}
+.fld.mine.done{background:rgba(47,125,74,.08);border:1.5px solid rgba(47,125,74,.55);animation:none}
+.fld.mine.cur{box-shadow:0 0 0 4px rgba(244,123,32,.35);border-style:solid}
+.fld .lbl{color:var(--orange-ink);display:flex;gap:4px;align-items:center;padding:0 4px}
+.fld img{max-width:100%;max-height:100%;object-fit:contain}
+.fld input[type=text]{width:100%;height:100%;border:0;background:transparent;font:inherit;color:#111;padding:0 4px}
+.fld.ro{color:#111;font-weight:500;justify-content:flex-start;padding:0 2px}.fld.white{background:#fff}.fld.strike::after{content:"";position:absolute;left:0;right:0;top:50%;border-top:2px solid #c22}
+.fld.chk{font-size:clamp(10px,2vw,16px)}
+@keyframes pulse{0%,100%{background:rgba(244,123,32,.12)}50%{background:rgba(244,123,32,.28)}}
+@media (prefers-reduced-motion:reduce){.fld.mine{animation:none}}
+.bar{position:fixed;left:0;right:0;bottom:0;z-index:30;background:var(--surface);border-top:1px solid var(--line);box-shadow:0 -6px 20px rgba(0,0,0,.08);padding:10px 16px calc(10px + env(safe-area-inset-bottom))}
+.bar .in{max-width:880px;margin:0 auto;display:flex;align-items:center;gap:12px}.bar .prog{flex:1;min-width:0}
+.bar .track{height:6px;border-radius:9px;background:var(--line);overflow:hidden;margin-top:4px}.bar .track i{display:block;height:100%;background:linear-gradient(90deg,#F47B20,#F9B47F);transition:width .3s}
+.sheet-bg{position:fixed;inset:0;z-index:50;background:rgba(30,20,10,.45);display:flex;align-items:flex-end;justify-content:center}
+.sheet{background:var(--surface);width:100%;max-width:560px;border-radius:18px 18px 0 0;padding:18px 18px calc(18px + env(safe-area-inset-bottom));box-shadow:0 -10px 40px rgba(0,0,0,.25);animation:up .22s ease-out}
+@media (min-width:640px){.sheet-bg{align-items:center}.sheet{border-radius:18px}}
+@keyframes up{from{transform:translateY(30px);opacity:.4}to{transform:none;opacity:1}}
+.tabs{display:flex;gap:6px;margin:6px 0 12px}.tabs button{flex:1;border:1px solid var(--line);background:none;border-radius:999px;padding:8px;font:600 .9rem var(--f-b);color:var(--ink-2);cursor:pointer}.tabs button.on{background:var(--peach-soft);border-color:var(--peach);color:var(--orange-ink)}
+canvas.pad{width:100%;height:170px;border:1.5px dashed var(--taupe);border-radius:12px;background:#fff;touch-action:none;display:block}
+.typed{height:120px;border:1.5px dashed var(--taupe);border-radius:12px;background:#fff;display:flex;align-items:center;justify-content:center;font:600 3rem 'Dancing Script','Caveat',cursive;color:#1a2b5a;overflow:hidden;white-space:nowrap;padding:0 10px}
+.sheet input[type=text],.sheet textarea{width:100%;border:1px solid var(--line);border-radius:10px;padding:11px 12px;font:inherit;background:var(--surface);color:var(--ink);margin:6px 0}
+.row{display:flex;gap:10px;justify-content:flex-end;margin-top:14px;flex-wrap:wrap}
+.state{text-align:center;padding:40px 18px}.state .ic{width:72px;height:72px;border-radius:50%;display:grid;place-items:center;margin:0 auto 14px;background:var(--peach-soft);color:var(--orange-ink);font-size:2rem}
+.state.ok .ic{background:var(--good-soft);color:var(--good)}.state.err .ic{background:var(--bad-soft);color:var(--bad)}
+.dl{display:flex;flex-direction:column;gap:8px;margin-top:16px;align-items:center}
+.err-line{color:var(--bad);font-weight:600;margin-top:8px}
+.spin{width:38px;height:38px;border-radius:50%;border:4px solid var(--line);border-top-color:var(--orange);animation:sp 1s linear infinite;margin:50px auto 12px}@keyframes sp{to{transform:rotate(360deg)}}
+.sigpage{background:#fff;border-top:6px solid var(--orange)}.sp-h{position:absolute;left:8%;top:6%;right:8%;color:#222;display:flex;flex-direction:column;gap:2px;font-size:clamp(9px,1.8vw,13px)}.sp-h b{font:700 clamp(13px,2.6vw,20px) var(--f-d)}.sp-h span{color:#777}.sp-l{position:absolute;border-top:1px solid #888;padding-top:2px;font-size:clamp(7px,1.3vw,10px);color:#666}
+.foot{text-align:center;font-size:.75rem;color:var(--muted);padding:20px 16px}
+@media (max-width:520px){.wrap{padding:12px}.card{padding:14px}h1{font-size:1.18rem}.bar .btn{padding:10px 14px}}
+</style>
+</head>
+<body>
+<header class="top"><img src="assets/logo-mark.png" alt=""><b>eKey<span>Loops</span></b><span class="lock"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/></svg>Secure signing</span></header>
+<main class="wrap" id="main"><div class="spin" role="status" aria-label="Loading"></div><p class="muted" style="text-align:center">Opening your documents…</p></main>
+<div id="bar"></div><div id="sheet"></div>
+<p class="foot">eKey Real Estate · Signing powered by eKeyLoops. Your signing link is private: do not forward it.</p>
+<script src="config.js"></script>
+<script src="sign.js"></script>
+</body>
+</html>
