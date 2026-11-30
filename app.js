@@ -444,6 +444,7 @@ async function enter(email,freshLogin){
   if(!location.hash)location.hash='loops';
   if(D.mustChange)ui.modal={type:'pw',forced:true};
   render();
+  if(ui.modal&&ui.modal.forced)renderModal();
   if(freshLogin)SND.play('welcome');
 }
 
