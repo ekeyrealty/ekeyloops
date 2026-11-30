@@ -214,11 +214,11 @@ function supaDriver(){
   async function all(table,order){let out=[],from=0;for(;;){let q=sb.from(table).select('*').range(from,from+999);if(order)q=q.order(order,{ascending:false});const {data,error}=await q;if(error)throw error;out=out.concat(data);if(data.length<1000||table==='activity')break;from+=1000}return out}
   return {
     mode:'live',
-    async session(){const {data}=await sb.auth.getSession();return data.session?{email:lc(data.session.user.email)}:null},
-    async signIn(email,password){const {data,error}=await sb.auth.signInWithPassword({email,password});if(error)throw new Error(error.message==='Invalid login credentials'?'Wrong email or password.':error.message);return{email:lc(data.user.email)}},
+    async session(){const {data}=await sb.auth.getSession();if(!data.session)return null;const u=data.session.user;this.mustChange=!!(u.user_metadata&&u.user_metadata.must_change_password);return{email:lc(u.email)}},
+    async signIn(email,password){const {data,error}=await sb.auth.signInWithPassword({email,password});if(error)throw new Error(error.message==='Invalid login credentials'?'Wrong email or password.':error.message);this.mustChange=!!(data.user.user_metadata&&data.user.user_metadata.must_change_password);return{email:lc(data.user.email)}},
     async signOut(){try{pres&&await pres.untrack()}catch(e){}await sb.auth.signOut()},
     async resetPassword(email){const {error}=await sb.auth.resetPasswordForEmail(email,{redirectTo:location.origin+location.pathname});if(error)throw error},
-    async updatePassword(pw){const {error}=await sb.auth.updateUser({password:pw});if(error)throw error},
+    async updatePassword(pw){const {error}=await sb.auth.updateUser({password:pw,data:{must_change_password:false}});if(error)throw error;this.mustChange=false},
     async loadAll(){const [records,activity,members]=await Promise.all([all('records'),sb.from('activity').select('*').order('at',{ascending:false}).limit(1500).then(r=>{if(r.error)throw r.error;return r.data}),all('members')]);return{records,activity,members}},
     async insert(rec){const {data,error}=await sb.from('records').insert({id:rec.id,kind:rec.kind,data:rec.data}).select();if(error)return{ok:false,error:error.message};return{ok:true,rec:data[0]}},
     async update(id,dat,version){const {data,error}=await sb.from('records').update({data:dat}).eq('id',id).eq('version',version).select();if(error)return{ok:false,error:error.message};if(!data.length){const f=await this.fetch(id);return f?{ok:false,conflict:true}:{ok:false,error:'This item was deleted by someone else.'}}return{ok:true,rec:data[0]}},
@@ -442,7 +442,9 @@ async function enter(email,freshLogin){
   if(freshLogin)await logAct('login','signed in',null,null);
   ui.screen='app';
   if(!location.hash)location.hash='loops';
+  if(D.mustChange)ui.modal={type:'pw',forced:true};
   render();
+  if(freshLogin)SND.play('welcome');
 }
 
 /* ================= rendering helpers ================= */
@@ -479,6 +481,7 @@ function header(r){
       (isAdmin()?'<a class="menu-item" href="#team">'+I('team','sm')+'Team & logins</a>':'')+
       (D.mode==='live'?'<button class="menu-item" data-a="open-pw">'+I('lock','sm')+'Change password</button>':'')+
       (D.mode==='preview'?'<button class="menu-item" data-a="reset-demo">'+I('reset','sm')+'Reset preview data</button>':'')+
+      '<button class="menu-item" data-a="snd-toggle">'+I('bell','sm')+(SND.on()?'Sounds on':'Sounds off')+'</button>'+
       '<button class="menu-item" data-a="sign-out">'+I('logout','sm')+(D.mode==='preview'?'Sign out or switch user':'Sign out')+'</button></div>';
   }
   const liveLbl={live:'Live',connecting:'Connecting',offline:'Offline'}[ui.live]||'Live';
@@ -655,7 +658,7 @@ function loopDocs(id,l){
 }
 function loopPeople(id,l){
   const rows=l.people.map(p=>{const c=person(p.pid);const mine=p.pid==='m:'+ME.email;return '<div class="person">'+ava(c.name)+'<div style="min-width:0"><b>'+esc(c.name)+'</b>'+(c.team?' <span class="tag">eKey team</span>':'')+'<div class="small muted">'+esc(c.company||'')+'</div><div class="small muted">'+esc(c.email||'')+(c.phone?' · '+esc(c.phone):'')+'</div></div>'+
-    '<div style="display:flex;gap:6px;align-items:center"><select class="status-select" data-c="person-role" data-id="'+id+'" data-p="'+p.id+'" aria-label="Role for '+esc(c.name)+'">'+ROLES.map(r=>'<option'+(r===p.role?' selected':'')+'>'+r+'</option>').join('')+'</select>'+(mine?'':'<button class="btn sm ghost" data-a="remove-person" data-id="'+id+'" data-p="'+p.id+'" aria-label="Remove '+esc(c.name)+'">'+I('trash','sm')+'</button>')+'</div></div>'}).join('');
+    '<div class="person-act"><select class="status-select" data-c="person-role" data-id="'+id+'" data-p="'+p.id+'" aria-label="Role for '+esc(c.name)+'">'+ROLES.map(r=>'<option'+(r===p.role?' selected':'')+'>'+r+'</option>').join('')+'</select>'+(mine?'':'<button class="btn sm ghost" data-a="remove-person" data-id="'+id+'" data-p="'+p.id+'" aria-label="Remove '+esc(c.name)+'">'+I('trash','sm')+'</button>')+'</div></div>'}).join('');
   return '<div class="panel"><div class="panel-bar"><h2>People</h2><button class="btn sm on-bar" data-a="open-add-participant" data-id="'+id+'">'+I('plus','sm')+'Add person</button></div><div class="panel-body">'+(rows||'<p class="muted">Nobody yet.</p>')+'</div></div>';
 }
 function taskRow(t,ctx){
@@ -939,7 +942,9 @@ function renderModal(){
     h=shell('Stage notifications','<p style="margin-bottom:12px">Select who you want to be notified when the stage is changed to "'+esc(m.stageName)+'".</p><div class="pick-list" style="max-height:340px;overflow:auto">'+opts.map(o=>'<label class="pick'+(m.sel.includes(o[0])?' on':'')+'"><input type="checkbox" class="cb" data-c="nt-pick" data-k="'+esc(o[0])+'"'+(m.sel.includes(o[0])?' checked':'')+'>'+(o[0].includes('@')?ava(o[1],28):'')+'<b>'+esc(o[1])+'</b></label>').join('')+'</div>','<button class="btn primary" data-a="nt-save">Save</button>');
   }
   if(m.type==='pw'){
-    h=shell('Change password','<form id="pw-form" data-f="change-pw"><div class="form-grid"><label class="f full">New password<input type="password" name="pw" id="cpw1" minlength="8" required autocomplete="new-password"></label><label class="f full">Repeat new password<input type="password" name="pw2" id="cpw2" minlength="8" required autocomplete="new-password"></label></div></form>','<button class="btn primary" type="submit" form="pw-form">Update password</button>');
+    const intro=m.forced?'<div class="pw-intro">'+I('lock')+'<div><b>Welcome to eKeyLoops, '+esc(ME.display_name)+'.</b><p class="small muted">You signed in with the starting password. Choose your own password to continue. Use at least 8 characters.</p></div></div>':'';
+    h=shell(m.forced?'Set your own password':'Change password',intro+'<form id="pw-form" data-f="change-pw"><div class="form-grid"><label class="f full">New password<input type="password" name="pw" id="cpw1" minlength="8" required autocomplete="new-password"></label><label class="f full">Repeat new password<input type="password" name="pw2" id="cpw2" minlength="8" required autocomplete="new-password"></label></div></form>','<button class="btn primary" type="submit" form="pw-form">'+(m.forced?'Save and continue':'Update password')+'</button>');
+    if(m.forced)h=h.replace('<button class="x" data-a="modal-close" aria-label="Close">×</button>','').replace('data-a="modal-scrim"','data-a="modal-scrim" data-locked="1"');
   }
   if(m.type==='confirm'){h=shell(m.title,'<p>'+esc(m.text)+'</p>','<button class="btn ghost" data-a="modal-close">Cancel</button><button class="btn primary" data-a="confirm-yes">'+esc(m.yes||'Confirm')+'</button>')}
   root.innerHTML=h;root.dataset.key=m.type+(m.loop||'')+(m.doc||'');if(keepScroll){const nb=root.querySelector('.modal-b');if(nb)nb.scrollTop=keepScroll}
@@ -1111,8 +1116,9 @@ const A={
   'nt-save':()=>{const m=ui.modal;ui.modal=null;renderModal();wfMut(m.wf,w=>{w.stages.find(s=>s.id===m.stage).notify=m.sel},'changed notifications for "'+m.stageName+'" in')},
   'wf-rm-stage':el=>{const w=getR(el.dataset.id).data;const s=w.stages.find(x=>x.id===el.dataset.k);confirmBox('Remove stage','Remove "'+s.name+'" from this workflow?','Remove',()=>wfMut(el.dataset.id,x=>{x.stages=x.stages.filter(y=>y.id!==s.id)},'removed stage "'+s.name+'" from'))},
   'mem-remove':el=>{const e=el.dataset.email;confirmBox('Remove from team','Remove '+memberName(e)+' ('+e+')? They will lose access immediately.','Remove',async()=>{const res=await D.removeMember(e);if(!res.ok){toast(friendlyErr(res.error));return}MEMBERS=MEMBERS.filter(m=>lc(m.email)!==lc(e));await logAct('member','removed '+memberName(e)+' ('+e+') from the team',null,[{path:e,from:'team member',to:null}]);render()})},
-  'modal-close':()=>closeModal(),
-  'modal-scrim':(el,e)=>{if(e.target===el)closeModal()}
+  'snd-toggle':()=>{SND.set(!SND.on());if(SND.on())SND.play('pop');renderHeaderOnly()},
+  'modal-close':()=>{if(ui.modal&&ui.modal.forced)return;closeModal()},
+  'modal-scrim':(el,e)=>{if(e.target===el&&!el.dataset.locked)closeModal()}
 };
 function tplMut(id,fn,verb){const r=getR(id);return mutate(id,fn,{action:'template',summary:verb+' loop template "'+r.data.name+'"'})}
 function wfMut(id,fn,verb){const r=getR(id);return mutate(id,fn,{action:'template',summary:verb+' the '+r.data.name+' workflow'})}
@@ -1142,7 +1148,7 @@ document.addEventListener('click',e=>{
 });
 document.addEventListener('keydown',e=>{
   if(fieldKey(e)||handleKeyMove(e))return;
-  if(e.key==='Escape'){if(ui.modal)closeModal();else if(ui.pop){ui.pop=null;renderHeaderOnly()}}
+  if(e.key==='Escape'){if(ui.modal&&ui.modal.forced)return;if(ui.modal)closeModal();else if(ui.pop){ui.pop=null;renderHeaderOnly()}}
   if(e.key==='Enter'&&e.target.matches&&e.target.matches('tr[data-a]'))A[e.target.dataset.a](e.target,e);
 });
 
@@ -1214,13 +1220,13 @@ window.addEventListener('dragend',clearFileOver);
 async function doLogin(email,pw){
   ui.authBusy=true;ui.authErr='';ui.lastEmail=email;render();
   try{const s=await D.signIn(lc(email.trim()),pw);ui.authBusy=false;await enter(s.email,true)}
-  catch(e){ui.authBusy=false;ui.authErr=e.message||String(e);render()}
+  catch(e){ui.authBusy=false;ui.authErr=e.message||String(e);SND.play('error');render()}
 }
 const F={
   'login':(f,data)=>doLogin(data.email,data.pw||''),
   'forgot':async(f,data)=>{try{await D.resetPassword(data.email);ui.authErr='';ui.authOk='If that email is on the team, a reset link is on its way.'}catch(e){ui.authErr=e.message}render()},
   'set-pw':async(f,data)=>{if(data.pw!==data.pw2){ui.authErr='The passwords do not match.';render();return}ui.authBusy=true;render();try{await D.updatePassword(data.pw);ui.authBusy=false;ui.recovery=false;history.replaceState(null,'',location.pathname+'#loops');const s=await D.session();await enter(s.email,true);await logAct('member','set a new password',null,null)}catch(e){ui.authBusy=false;ui.authErr=e.message;render()}},
-  'change-pw':async(f,data)=>{if(data.pw!==data.pw2){toast('The passwords do not match.');return}try{await D.updatePassword(data.pw);ui.modal=null;renderModal();await logAct('member','changed their password',null,null);toast('Password updated')}catch(e){toast(e.message)}},
+  'change-pw':async(f,data)=>{if(data.pw!==data.pw2){toast('The passwords do not match.');SND.play('error');return}try{const forced=ui.modal&&ui.modal.forced;await D.updatePassword(data.pw);ui.modal=null;renderModal();await logAct('member',forced?'set their own password (first sign-in)':'changed their password',null,null);toast(forced?'You are all set. Welcome in!':'Password updated');SND.play('success')}catch(e){toast(/different from the old/i.test(e.message)?'Pick a password different from the starting one.':e.message);SND.play('error')}},
   'add-folder':(f,data)=>{const r=getR(f.dataset.id);const n=data.name.trim();mutate(r.id,d=>{d.folders.push({id:rid('f'),name:n,workflow:(d.folders[0]||{}).workflow||'',docs:[]})},{action:'doc',summary:'created folder "'+n+'" in "'+r.data.name+'"'})},
   'add-loop-task':(f,data)=>{const r=getR(f.dataset.id);const t=data.title.trim();mutate(r.id,d=>{d.tasks.push({id:rid('t'),title:t,due:data.due||'',done:false,assignee:data.assignee||ME.email,list:'Added tasks'})},{action:'task',summary:'added task "'+t+'"'+(data.assignee&&lc(data.assignee)!==ME.email?' for '+memberName(data.assignee):'')+' in "'+r.data.name+'"'});if(data.assignee&&lc(data.assignee)!==ME.email)notifyEmails([data.assignee],memberName(ME.email)+' assigned you "'+t+'" in '+r.data.name,r.id);setTimeout(()=>{const i=document.getElementById('lt-title-'+r.id);if(i)i.focus()},50)},
   'add-ptask':(f,data)=>{create('ptask',{owner:ME.email,title:data.title.trim(),due:data.due||'',done:false},'added a personal task','task');setTimeout(()=>{const i=document.getElementById('pt-title');if(i){i.value='';i.focus()}},50)},
@@ -1296,7 +1302,7 @@ function endDrag(cancel){
   d.ghost.remove();removeLine();d.item.classList.remove('dragging');document.body.classList.remove('is-dragging');
   if(d.zone)d.zone.classList.remove('drop-over');if(d.replace)d.replace.classList.remove('replace-target');
   Object.assign(DRAG,{on:false,item:null,ghost:null,zone:null,replace:null,line:null});
-  if(!cancel&&d.zone&&DROPS[d.type])DROPS[d.type](d,d.zone,d.index,d.replace);
+  if(!cancel&&d.zone&&DROPS[d.type]){SND.play('drop');DROPS[d.type](d,d.zone,d.index,d.replace)}
   if(ui.dragDirty){ui.dragDirty=false;render();renderModal()}
 }
 /* keyboard: focus a handle, then use the arrow keys */
@@ -1485,7 +1491,23 @@ document.addEventListener('pointerdown',e=>{
   window.addEventListener('pointermove',mv,{passive:false});window.addEventListener('pointerup',up);window.addEventListener('pointercancel',up);
 });
 
-function toast(msg,live){const t=document.getElementById('toast');t.innerHTML=(live?'<span class="toast-live"></span>':'')+esc(msg);t.classList.add('show');clearTimeout(toast._t);toast._t=setTimeout(()=>t.classList.remove('show'),live?4200:2800)}
+/* ================= sounds (synthesised, no files) ================= */
+const SND=(()=>{let ctx=null,on=true;try{on=localStorage.getItem('ekey-sound')!=='off'}catch(e){}
+  const ac=()=>{if(!ctx){const C=window.AudioContext||window.webkitAudioContext;if(!C)return null;ctx=new C()}if(ctx.state==='suspended')ctx.resume();return ctx};
+  ['pointerdown','keydown'].forEach(ev=>window.addEventListener(ev,()=>{try{ac()}catch(e){}},{once:true,capture:true}));
+  const tone=(c,f,t0,d,type,vol,f2)=>{const o=c.createOscillator(),g=c.createGain();o.type=type||'sine';o.frequency.setValueAtTime(f,c.currentTime+t0);if(f2)o.frequency.exponentialRampToValueAtTime(f2,c.currentTime+t0+d);g.gain.setValueAtTime(0.0001,c.currentTime+t0);g.gain.exponentialRampToValueAtTime(vol||0.08,c.currentTime+t0+0.012);g.gain.exponentialRampToValueAtTime(0.0001,c.currentTime+t0+d);o.connect(g).connect(c.destination);o.start(c.currentTime+t0);o.stop(c.currentTime+t0+d+0.05)};
+  const S={
+    pop:c=>tone(c,660,0,0.09,'sine',0.05,990),
+    drop:c=>{tone(c,320,0,0.07,'triangle',0.07,220);tone(c,520,0.03,0.06,'sine',0.03)},
+    live:c=>{tone(c,880,0,0.18,'sine',0.05);tone(c,1320,0.09,0.24,'sine',0.04)},
+    success:c=>{[523.25,659.25,783.99].forEach((f,i)=>tone(c,f,i*0.08,0.22,'sine',0.06))},
+    welcome:c=>{[392,523.25,659.25,1046.5].forEach((f,i)=>tone(c,f,i*0.09,0.32,'sine',0.05))},
+    error:c=>{tone(c,220,0,0.14,'triangle',0.07);tone(c,180,0.12,0.18,'triangle',0.06)},
+    sent:c=>tone(c,500,0,0.22,'sine',0.05,1400)
+  };
+  return{play(n){if(!on||document.hidden&&n!=='live')return;try{const c=ac();if(c&&c.state==='running'&&S[n])S[n](c)}catch(e){}},on:()=>on,set(v){on=v;try{localStorage.setItem('ekey-sound',v?'on':'off')}catch(e){}}};
+})();
+function toast(msg,live){if(live)SND.play('live');else if(!/^(Could not|Wrong|That |The passwords|Pick a)/.test(msg))SND.play('pop');const t=document.getElementById('toast');t.innerHTML=(live?'<span class="toast-live"></span>':'')+esc(msg);t.classList.add('show');clearTimeout(toast._t);toast._t=setTimeout(()=>t.classList.remove('show'),live?4200:2800)}
 
 boot();
 })();

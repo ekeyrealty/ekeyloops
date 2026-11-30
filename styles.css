@@ -409,7 +409,7 @@ table.list td.num{white-space:nowrap}
   .recip select{grid-column:span 1}
   .sigs{grid-template-columns:minmax(0,1fr)}
   .paper{padding:22px 18px}
-  .steps .step span{display:none}
+  .steps .step span:not(.n){display:none}
   .toolbar select{flex:1 1 140px;min-width:0}
   .modal-b{padding:16px}
 }
@@ -726,3 +726,15 @@ body.is-dragging,body.is-dragging *{cursor:grabbing!important;user-select:none;-
 @media (max-width:600px){.doc{grid-template-columns:auto auto auto minmax(0,1fr)}.dd-row select{max-width:110px}.fld{font-size:8px}}
 html,body,.modal-b{overflow-anchor:none}
 @media (max-width:600px){.dd-row .pill{display:none}.fe-tip{display:none}}
+
+/* person rows: actions drop under the name on narrow screens */
+.person-act{display:flex;gap:6px;align-items:center}
+.person .small{overflow-wrap:anywhere}
+@media (max-width:600px){.person{grid-template-columns:auto minmax(0,1fr)}.person-act{grid-column:2;justify-content:space-between}.person-act .status-select{flex:1;max-width:240px}}
+/* address field: label sits above the typed text */
+.float .big-input{height:64px;padding:24px 14px 8px}
+.float span{z-index:1;pointer-events:none}
+/* first sign-in password pop-up */
+.pw-intro{display:flex;gap:12px;align-items:flex-start;padding:12px 14px;margin-bottom:14px;border-radius:var(--r-sm);background:linear-gradient(135deg,rgba(244,123,32,.12),rgba(249,180,127,.18));border:1px solid rgba(244,123,32,.25)}
+.pw-intro>.i{flex:none;color:var(--orange);margin-top:2px}
+.pw-intro p{margin-top:4px}
