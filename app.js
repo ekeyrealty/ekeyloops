@@ -158,6 +158,20 @@ const ui={screen:'loading',pop:null,modal:null,tab:'documents',lf:'all',lq:'',ls
 
 const kind=k=>[...R.values()].filter(r=>r.kind===k);
 const loops=()=>kind('loop');
+/* ===== profiles: switch between your own loops, the whole team, and agents you work for ===== */
+const TEAM_NAME='eKey Real Estate Team';
+function profileList(){
+  const out=[{id:'me:'+ME.email,name:ME.display_name,sub:'My profile',grp:'mine'}];
+  if(isAdmin())out.push({id:'team',name:TEAM_NAME,sub:'Team · every loop',grp:'admin'});
+  kind('profile').slice().sort((a,b)=>a.data.name.localeCompare(b.data.name)).forEach(r=>{const d=r.data;if(isAdmin()||(d.access||[]).map(lc).includes(ME.email))out.push({id:r.id,name:d.name,sub:d.title||'Agent',grp:'acting'})});
+  if(isAdmin())MEMBERS.filter(m=>lc(m.email)!==ME.email).slice().sort((a,b)=>a.display_name.localeCompare(b.display_name)).forEach(m=>out.push({id:'me:'+lc(m.email),name:m.display_name,sub:'Team member',grp:'members'}));
+  return out}
+function curProfile(){const list=profileList();let id=ui.profile;if(!id){try{id=localStorage.getItem('ekey-profile-'+ME.email)}catch(e){}}
+  const p=list.find(x=>x.id===id)||(isAdmin()?list.find(x=>x.id==='team'):list[0]);ui.profile=p.id;return p}
+const loopProfile=r=>r.data.profile||('me:'+lc(r.data.agent||r.created_by||''));
+const inProfile=(r,p)=>{p=p||curProfile();return p.id==='team'||loopProfile(r)===p.id};
+const myLoops=()=>{const p=curProfile();return loops().filter(r=>inProfile(r,p))};
+function profileName(id){if(id==='team')return TEAM_NAME;if(String(id).startsWith('me:'))return memberName(id.slice(3));const r=getR(id);return r?r.data.name:'Removed profile'}
 const getR=id=>R.get(id);
 const member=email=>MEMBERS.find(m=>lc(m.email)===lc(email));
 const memberName=email=>{const m=member(email);if(m)return m.display_name;if(!email)return 'Someone';if(String(email).startsWith('client: '))return String(email).slice(8);const c=kind('contact').find(r=>r.data.email&&lc(r.data.email)===lc(email));return c?c.data.name:email};
@@ -492,6 +506,14 @@ function header(r){
       (f.length?f.map(n=>{const l=n.loop&&getR(n.loop);return '<button class="notif'+((n.note?!n.read:n.at>seen)?' unread':'')+(n.note?' direct':'')+'" data-a="notif-open" data-id="'+n.id+'" data-loop="'+(n.loop||'')+'"><span class="b"></span>'+ava(memberName(n.who),30)+'<span><span class="notif-t">'+esc(n.text)+'</span><br><span class="small muted">'+(l?esc(l.data.name)+' · ':'')+fmtWhen(n.at)+'</span></span></button>'}).join(''):'<p class="muted" style="padding:16px">You are all caught up.</p>')+
       '</div><div class="pop-foot2"><a href="#notifications" data-a="pop-close-nav">See all notifications</a><a href="#activity" data-a="pop-close-nav">Activity log</a></div></div>';
   }
+  if(ui.pop==='prof'){const cur=curProfile();const list=profileList();const cnt=id=>loops().filter(r=>id==='team'||loopProfile(r)===id).length;
+    const sec=(g,t)=>{const xs=list.filter(x=>x.grp===g);return xs.length?'<p class="pp-grp">'+t+'</p>'+xs.map(x=>'<button class="pp-item'+(x.id===cur.id?' on':'')+'" data-a="prof-switch" data-k="'+esc(x.id)+'" role="menuitemradio" aria-checked="'+(x.id===cur.id)+'">'+ava(x.name,32)+'<span class="grow"><b>'+esc(x.name)+'</b><small>'+esc(x.sub)+'</small></span><span class="small muted num">'+cnt(x.id)+'</span></button>').join(''):''};
+    pop='<div class="pop prof-pop" role="menu" aria-label="Profiles"><div class="pop-h"><div><b>'+esc(ME.display_name)+'</b><div class="small muted">'+esc(ME.email)+'</div></div></div><div class="pop-list">'+
+      sec('mine','My profile')+sec('admin','Admin profile')+sec('acting','Acting as')+sec('members','Team members')+
+      (list.length<2?'<p class="small muted" style="padding:6px 14px 12px">An admin can give you access to an agent\'s profile on the Team page.</p>':'')+
+      '<div class="pp-acct"><p class="pp-grp">Account</p>'+(D.mode==='live'?'<button class="menu-item" data-a="open-pw">'+I('lock','sm')+'Change password</button>':'')+'<button class="menu-item" data-a="snd-toggle">'+I('bell','sm')+(SND.on()?'Sounds on':'Sounds off')+'</button><button class="menu-item" data-a="sign-out">'+I('logout','sm')+'Sign out</button></div>'+
+      '</div>'+(isAdmin()?'<a class="pop-foot" href="#team" data-a="pop-close-nav">'+I('plus','sm')+' Add or manage profiles</a>':'')+'</div>';
+  }
   if(ui.pop==='me'){
     pop='<div class="pop" style="width:280px"><div class="pop-h"><div style="display:flex;gap:10px;align-items:center">'+ava(ME.display_name,38)+'<div><b>'+esc(ME.display_name)+'</b><div class="small muted">'+esc(ME.email)+'</div><div class="small"><span class="tag">'+(ME.role==='admin'?'Admin':'Team member')+'</span>'+(ME.can_review?' <span class="tag">Reviewer</span>':'')+'</div></div></div></div>'+
       '<a class="menu-item" href="#activity">'+I('activity','sm')+'Activity log</a>'+
@@ -507,6 +529,7 @@ function header(r){
     '<span class="live-dot '+ui.live+'" title="'+liveLbl+': changes appear for everyone instantly"><i></i>'+liveLbl+'</span>'+
     '<nav class="mainnav" aria-label="Main">'+NAV.map(n=>'<a href="#'+n.id+'" class="'+(active===n.id?'on':'')+'"'+(active===n.id?' aria-current="page"':'')+'>'+I(n.icon)+'<span>'+n.label+'</span></a>').join('')+'</nav>'+
     '<div class="top-tools"><div class="online" title="Online now: '+esc(online.map(memberName).join(', '))+'">'+online.slice(0,4).map(e=>ava(memberName(e),28,'on')).join('')+(online.length>4?'<span class="more">+'+(online.length-4)+'</span>':'')+'</div>'+
+    (()=>{const p=curProfile();return '<button class="prof-pill'+(p.grp==='mine'?'':' acting')+'" data-a="toggle-pop" data-pop="prof" aria-haspopup="true" aria-expanded="'+(ui.pop==='prof'?'true':'false')+'" title="Switch profile">'+ava(p.name,28)+'<span class="pp-t"><b>'+esc(p.name)+'</b><small>'+esc(p.sub)+'</small></span><span class="pp-car" aria-hidden="true">▾</span></button>'})()+
     '<button class="iconbtn" data-a="toggle-pop" data-pop="notif" aria-label="Notifications, '+unread+' unread">'+I('bell')+(unread?'<i class="dot">'+(unread>9?'9+':unread)+'</i>':'')+'</button>'+
     '<button class="avatar" data-a="toggle-pop" data-pop="me" aria-label="My profile" style="background:'+avaColor(ME.display_name)+'">'+esc(initials(ME.display_name))+'</button>'+pop+'</div>'+
     '</div></header>';
@@ -550,7 +573,7 @@ function viewLogin(){
 /* ================= LOOPS ================= */
 function viewLoops(){
   const groups=[{k:'all',label:'All active',test:l=>stageIdx(l)!==4,color:'var(--taupe)'},{k:'0',label:'Pre-listing / pre-offer',test:l=>stageIdx(l)===0,color:'var(--grey)'},{k:'1',label:'Active',test:l=>stageIdx(l)===1,color:'var(--peach)'},{k:'2',label:'Under contract',test:l=>stageIdx(l)===2,color:'var(--orange)'},{k:'3',label:'Sold / closed',test:l=>stageIdx(l)===3,color:'var(--good)'},{k:'4',label:'Archived',test:l=>stageIdx(l)===4,color:'var(--muted)'}];
-  const all=loops().map(r=>({r,l:r.data}));
+  const prof=curProfile();const all=myLoops().map(r=>({r,l:r.data}));
   const g=groups.find(x=>x.k===ui.lf)||groups[0];
   const q=lc(ui.lq.trim());
   const fx=ui.lfx;if(ui.lf==='4'){fx.arch='only';ui.lf='all'}
@@ -570,11 +593,11 @@ function viewLoops(){
     '<div class="lc-sel"><select data-c="loop-type" data-id="'+r.id+'" aria-label="Type of '+esc(l.name)+'">'+Object.keys(STATUSES).map(t=>'<option'+(t===l.type?' selected':'')+'>'+t+'</option>').join('')+'</select><select data-c="loop-status" data-id="'+r.id+'" class="'+statusClass(l)+'-t" aria-label="Status of '+esc(l.name)+'">'+sts.map(x=>'<option'+(x===l.status?' selected':'')+'>'+x+'</option>').join('')+'</select></div>'+
     '<div class="lc-price"><span class="muted">'+priceLbl+':</span> <button class="link-btn" data-a="lc-price" data-id="'+r.id+'">'+(l.details.price?'<b class="num">'+money(l.details.price)+'</b>':'Enter price')+'</button></div>'+
     '<div class="loop-foot num"><span>Created '+fmtDay(isoOf(ts(r.created_at)))+'</span><span>Tasks '+p.d+'/'+p.t+(p.overdue?' · <b class="bad">'+p.overdue+' overdue</b>':'')+'</span><span>Signed '+p.s+'/'+p.docs+'</span>'+(l.review&&l.review.state==='submitted'?'<span class="pill r-needs">'+esc(l.review.stage)+'</span>':'')+'<button class="link-btn lc-arch" data-a="lc-archive" data-id="'+r.id+'">'+(arch?'Unarchive':'Archive')+'</button></div>'+
-    '<div class="loop-upd">'+ava(memberName(by),20)+'<span>'+esc(memberName(by))+' · '+fmtWhen(r.updated_at)+'</span></div></div></div>'};
+    (prof.id==='team'?'<div class="lc-owner">'+I('user','sm')+esc(profileName(loopProfile(r)))+'</div>':'')+'<div class="loop-upd">'+ava(memberName(by),20)+'<span>'+esc(memberName(by))+' · '+fmtWhen(r.updated_at)+'</span></div></div></div>'};
   const row=({r,l})=>{const p=loopProgress(l);return '<a class="loop-row" href="#loop-'+r.id+'">'+ring(p.pct,38)+'<div style="min-width:0"><b>'+esc(l.name)+'</b><div class="small muted">'+esc(l.type)+' · <span class="'+statusClass(l)+'-t">'+esc(l.status)+'</span>'+(l.details.price?' · '+money(l.details.price):'')+'</div></div><span class="small muted num">'+p.d+'/'+p.t+' tasks</span><span class="small muted">'+fmtWhen(r.updated_at)+'</span></a>'};
   const empty=all.length===0?'<div class="empty">'+EMPTY_ART+'<h3>Let\'s get started</h3><p>Loops are online workspaces to manage your real estate transactions. Use them to share documents and track your progress.</p><a class="btn primary" href="#new-loop" data-a="start-loop">'+I('plus','sm')+'Add a loop</a></div>':'<div class="empty"><h3>No loops match</h3><p>Try a different search or stage.</p><button class="btn" data-a="loops-clear">Clear filters</button></div>';
   const needsStarter=isAdmin()&&!kind('workflow').length&&!kind('loop_template').length;
-  return '<div class="wrap">'+pageHead('My Loops','Loops are online workspaces for your home sales, purchases and leases.','<a class="btn primary glow" href="#new-loop" data-a="start-loop">'+I('plus','sm')+'Create a loop</a>','<div class="page-links"><a href="#activity">'+I('activity','sm')+'Activity log</a><a href="#notifications">'+I('bell','sm')+'Notifications</a>'+(isAdmin()?'<a href="#team">'+I('team','sm')+'Team</a>':'')+'</div>')+
+  return '<div class="wrap">'+pageHead(esc(prof.name),'<span class="prof-sub">'+esc(prof.sub)+'</span> Loops are online workspaces for your home sales, purchases and leases.','<a class="btn primary glow" href="#new-loop" data-a="start-loop">'+I('plus','sm')+'Create a loop</a>','<div class="page-links"><a href="#activity">'+I('activity','sm')+'Activity log</a><a href="#notifications">'+I('bell','sm')+'Notifications</a>'+(isAdmin()?'<a href="#team">'+I('team','sm')+'Team</a>':'')+'</div>')+
     (D.mode==='preview'?'<div class="demo-note">'+I('info','sm')+'<span><b>Preview with example data.</b> Changes sync live between tabs in this browser. Once connected to Supabase, they sync for your whole team.</span></div>':'')+
     (needsStarter?'<div class="banner warn">'+I('templates')+'<div class="grow"><b>Your workspace is empty.</b><div class="small">Load the starter workflows, loop templates, task lists, clauses and document list. You can edit all of them afterwards.</div></div><button class="btn primary sm" data-a="load-starter">Load starter templates</button></div>':'')+
     pipeline+
@@ -589,7 +612,7 @@ function viewLoops(){
 const LSTAGES=[['0','Pre-listing / pre-offer'],['1','Active / offer submitted'],['2','Under contract'],['3','Sold / closed']];
 function savedFilters(){try{return JSON.parse(localStorage.getItem('ekey-lfilters-'+ME.email)||'[]')}catch(e){return[]}}
 function storeFilters(a){try{localStorage.setItem('ekey-lfilters-'+ME.email,JSON.stringify(a))}catch(e){}}
-function filterDrawer(all){const fx=ui.lfx;const sv=savedFilters();const cnt=f=>all.filter(f).length;
+function filterDrawer(){const all=myLoops().map(x=>({r:x,l:x.data}));const fx=ui.lfx;const sv=savedFilters();const cnt=f=>all.filter(f).length;
   const cb=(c,k,on,label,n)=>'<label class="chk"><input type="checkbox" class="cb" data-c="'+c+'" data-k="'+k+'"'+(on?' checked':'')+'><span class="grow">'+label+'</span><span class="small muted num">'+n+'</span></label>';
   return '<div class="drawer-scrim" data-a="lf-close"></div><aside class="drawer" role="dialog" aria-label="Filters"><div class="drawer-h"><h3>Filters</h3><button class="x" data-a="lf-close" aria-label="Close filters">×</button></div><div class="drawer-b">'+
     '<section><p class="eyebrow">Saved filters</p>'+(sv.length?'<div class="saved-f">'+sv.map((f,i)=>'<div class="sf-row"><button class="sf" data-a="lf-use" data-k="'+i+'">'+I('filter','sm')+esc(f.name)+'</button><button class="x-btn" data-a="lf-del" data-k="'+i+'" aria-label="Delete saved filter '+esc(f.name)+'">×</button></div>').join('')+'</div>':'<p class="small muted">Set filters below, then save them to use again with one click.</p>')+'<button class="btn sm" data-a="lf-save">'+I('plus','sm')+'Save current filters</button></section>'+
@@ -629,7 +652,7 @@ async function createLoop(){
   const id=rid('loop');
   let photo=d.photo==='upload'?d.upload:d.photo;
   if(d.photo==='upload'&&D.mode==='live'&&d.uploadFile){const path='photos/'+id+'.jpg';const blob=await (await fetch(d.upload)).blob();const up=await D.upload(path,new File([blob],'photo.jpg',{type:'image/jpeg'}));if(up.ok){photo=path;signedUrlCache[path]=d.upload}}
-  const data={name:loopName(d.name),address:isMls?'':d.name.trim(),mls:isMls?d.name.trim():'',type:d.type,status:STATUSES[d.type][0],photo,template:d.template||null,agent:ME.email,
+  const data={name:loopName(d.name),address:isMls?'':d.name.trim(),mls:isMls?d.name.trim():'',type:d.type,status:STATUSES[d.type][0],photo,template:d.template||null,agent:ME.email,profile:curProfile().id,
     details:{price:'',beds:'',baths:'',sqft:'',year:'',listDate:'',contractDate:'',closeDate:'',commission:'',earnest:''},
     folders:tp?tp.folders.map(f=>({id:rid('f'),name:f.name,workflow:f.workflow||'',docs:f.docs.map(x=>({id:rid('doc'),name:x.name,required:!!x.required,status:'Draft',review:null,route:[],signed:[],signedAt:{},file:null,pages:3,updated:Date.now()}))})):[{id:rid('f'),name:'Documents',workflow:'',docs:[]}],
     people:[{id:rid('p'),pid:'m:'+ME.email,role:d.type==='Purchase'?'Buying Agent':'Listing Agent'}].concat(tp?tp.people.map(p=>({id:rid('p'),pid:p,role:person(p).role||'Other'})):[]),
@@ -655,7 +678,7 @@ function viewLoop(id){
     '<a href="#loops" class="small back">'+I('arrow','sm')+'Back to my loops</a>'+
     '<h1>'+esc(l.name)+'</h1>'+
     '<div class="hero-facts num"><span>'+esc(l.type)+'</span>'+(l.details.price?'<span>Price <b>'+money(l.details.price)+'</b></span>':'')+(l.mls?'<span>MLS# <b>'+esc(l.mls)+'</b></span>':'')+(l.details.closeDate?'<span>Closing <b>'+fmtDay(l.details.closeDate)+'</b></span>':'')+'<span>Agent <b>'+esc(memberName(l.agent))+'</b></span></div>'+
-    '<div class="status-row"><label class="eyebrow" for="loop-status">Status</label><select class="status-select" id="loop-status" data-c="loop-status" data-id="'+id+'">'+sts.map(s=>'<option'+(s===l.status?' selected':'')+'>'+s+'</option>').join('')+'</select><select class="status-select" data-c="loop-type" data-id="'+id+'" aria-label="Transaction type">'+Object.keys(STATUSES).map(t=>'<option'+(t===l.type?' selected':'')+'>'+t+'</option>').join('')+'</select><span class="small muted">Updated by '+esc(memberName(r.updated_by))+' · '+fmtWhen(r.updated_at)+'</span></div>'+
+    '<div class="status-row"><label class="eyebrow" for="loop-status">Status</label><select class="status-select" id="loop-status" data-c="loop-status" data-id="'+id+'">'+sts.map(s=>'<option'+(s===l.status?' selected':'')+'>'+s+'</option>').join('')+'</select><select class="status-select" data-c="loop-type" data-id="'+id+'" aria-label="Transaction type">'+Object.keys(STATUSES).map(t=>'<option'+(t===l.type?' selected':'')+'>'+t+'</option>').join('')+'</select>'+(()=>{const cur=loopProfile(r);const opts=profileList().filter(x=>x.id!=='team');if(!opts.some(x=>x.id===cur))opts.unshift({id:cur,name:profileName(cur)});return '<select class="status-select" data-c="loop-profile" data-id="'+id+'" aria-label="Profile this loop belongs to" title="Profile this loop belongs to">'+opts.map(x=>'<option value="'+esc(x.id)+'"'+(x.id===cur?' selected':'')+'>'+esc(x.name)+'</option>').join('')+'</select>'})()+'<span class="small muted">Updated by '+esc(memberName(r.updated_by))+' · '+fmtWhen(r.updated_at)+'</span></div>'+
     '<div class="stage-track" aria-hidden="true">'+sts.slice(0,4).map((s,i)=>'<i class="'+(i<=si?(si>=3?'closed':'on'):'')+'" title="'+s+'"></i>').join('')+'</div>'+
     '<div class="hero-actions"><button class="btn primary" data-a="open-share" data-id="'+id+'">'+I('send','sm')+'Share for signature</button><button class="btn" data-a="open-submit" data-id="'+id+'">'+I('review','sm')+'Submit for review</button><button class="btn" data-a="open-add-doc" data-id="'+id+'">'+I('plus','sm')+'Add document</button>'+(viewers.length?'<span class="viewing">'+viewers.slice(0,3).map(e=>ava(memberName(e),24,'on')).join('')+'<span class="small muted">online</span></span>':'')+'</div>'+
     '</div></div>';
@@ -731,7 +754,7 @@ function timeline(acts,showLoop){
 
 /* ================= TASKS ================= */
 function viewTasks(){
-  const lt=loops().flatMap(r=>r.data.tasks.map(t=>({t,l:r.data,id:r.id})));
+  const lt=myLoops().flatMap(r=>r.data.tasks.map(t=>({t,l:r.data,id:r.id})));
   const mine=kind('ptask').filter(p=>lc(p.data.owner)===ME.email);
   const V={assigned:{label:'Assigned to me',items:lt.filter(x=>lc(x.t.assignee)===ME.email&&!x.t.done)},upcoming:{label:'Upcoming',items:lt.filter(x=>!x.t.done&&(!x.t.due||daysUntil(x.t.due)>=0))},overdue:{label:'Overdue',items:lt.filter(x=>!x.t.done&&x.t.due&&daysUntil(x.t.due)<0)},completed:{label:'Completed',items:lt.filter(x=>x.t.done)},all:{label:'All tasks',items:lt}};
   const v=ui.tv;
@@ -744,7 +767,7 @@ function viewTasks(){
     const items=(V[v]||V.assigned).items.slice().sort((a,b)=>(a.t.done-b.t.done)||(a.t.due||'9').localeCompare(b.t.due||'9'));
     panel='<div class="panel"><div class="panel-bar"><h2>'+(V[v]||V.assigned).label+'</h2><span class="small num" style="color:#fff">'+items.length+' tasks</span></div>'+(items.length?items.map(x=>taskRow(x.t,{loopId:x.id,loop:x.l,showLoop:true})).join(''):'<p class="muted" style="padding:16px">No tasks match your criteria.</p>')+'</div>';
   }
-  return '<div class="wrap">'+pageHead('Tasks','Stay on top of it all.')+'<div class="split">'+nav+panel+'</div></div>';
+  return '<div class="wrap">'+pageHead('Tasks','<span class="prof-sub">'+esc(curProfile().name)+'</span> Stay on top of it all.')+'<div class="split">'+nav+panel+'</div></div>';
 }
 
 /* ================= PEOPLE ================= */
@@ -766,6 +789,14 @@ function viewPeople(){
   }
   return '<div class="wrap">'+pageHead('People','Build your network.')+'<div class="split">'+nav+panel+'</div></div>';
 }
+function profilesPanel(){
+  const ps=kind('profile').slice().sort((a,b)=>a.data.name.localeCompare(b.data.name));const ms=MEMBERS.slice().sort((a,b)=>a.display_name.localeCompare(b.display_name));
+  return '<h2 style="margin:26px 0 6px">Profiles</h2><p class="muted small" style="margin:0 0 12px">A profile is a separate set of loops, for example an agent you work for. Tick who can switch to it. Admins can open every profile, and the team profile shows every loop.</p>'+
+    '<div class="panel"><div class="table-scroll"><table class="list static prof-table"><thead><tr><th>Profile</th><th>Title</th><th>Loops</th>'+ms.map(m=>'<th class="c" title="'+esc(m.email)+'">'+esc(m.display_name.split(' ')[0])+'</th>').join('')+'<th></th></tr></thead><tbody>'+
+    (ps.length?ps.map(r=>{const acc=(r.data.access||[]).map(lc);return '<tr><td><span class="who">'+ava(r.data.name,28)+'<input type="text" class="inline-in" data-c="prof-name" data-id="'+r.id+'" value="'+esc(r.data.name)+'" aria-label="Profile name"></span></td><td><input type="text" class="inline-in" data-c="prof-title" data-id="'+r.id+'" value="'+esc(r.data.title||'')+'" placeholder="Agent" aria-label="Title" style="width:110px"></td><td class="num">'+loops().filter(x=>x.data.profile===r.id).length+'</td>'+
+      ms.map(m=>{const ad=m.role==='admin';return '<td class="c"><input type="checkbox" class="cb" data-c="prof-access" data-id="'+r.id+'" data-email="'+esc(lc(m.email))+'"'+(ad||acc.includes(lc(m.email))?' checked':'')+(ad?' disabled title="Admins can open every profile"':'')+' aria-label="'+esc(m.display_name)+' can use '+esc(r.data.name)+'"></td>'}).join('')+
+      '<td><button class="btn sm ghost" data-a="prof-del" data-id="'+r.id+'" aria-label="Remove '+esc(r.data.name)+'">'+I('trash','sm')+'</button></td></tr>'}).join(''):'<tr><td colspan="'+(ms.length+4)+'" class="muted small">No agent profiles yet. Add one below, for example Miss Harriott.</td></tr>')+
+    '</tbody></table></div><form class="add-row prof-add" data-f="add-profile"><input type="text" name="name" placeholder="Profile name, e.g. Harriott Expose" required aria-label="Profile name"><input type="text" name="title" placeholder="Title, e.g. Agent" aria-label="Title" style="flex:0 1 160px"><details class="acc-pick"><summary>Who can use it</summary><div>'+ms.filter(m=>m.role!=='admin').map(m=>'<label class="chk"><input type="checkbox" class="cb" name="acc-'+esc(lc(m.email))+'"><span>'+esc(m.display_name)+'</span></label>').join('')+'<p class="small muted">Admins always can.</p></div></details><button class="btn primary" type="submit">'+I('plus','sm')+'Add profile</button></form></div>'}
 function teamPanel(full){
   const online=new Set(Object.keys(ONLINE));
   const lastLogin=e=>{const a=ACT.find(x=>lc(x.actor)===lc(e)&&x.action==='login');return a?fmtWhen(a.at):'Not yet'};
@@ -779,7 +810,7 @@ function teamPanel(full){
 function viewTeam(){
   if(!isAdmin())return '<div class="wrap">'+pageHead('Team','Only admins can manage the team.')+teamPanel(false)+'</div>';
   const logins=ACT.filter(a=>a.action==='login'||a.action==='logout'||a.action==='member').slice(0,60);
-  return '<div class="wrap">'+pageHead('Team & logins','Who can sign in, what they can do, and every sign-in and permission change.')+teamPanel(true)+'<h2 style="margin:26px 0 12px">Sign-ins and permission changes</h2><div class="panel"><div class="panel-body">'+timeline(logins,false)+'</div></div></div>';
+  return '<div class="wrap">'+pageHead('Team & logins','Who can sign in, what they can do, and every sign-in and permission change.')+teamPanel(true)+profilesPanel()+'<h2 style="margin:26px 0 12px">Sign-ins and permission changes</h2><div class="panel"><div class="panel-body">'+timeline(logins,false)+'</div></div></div>';
 }
 
 /* ================= TEMPLATES ================= */
@@ -866,7 +897,7 @@ function stackChart(id,title,months,rows,fmt,fmtAxis){
   return '<div class="panel vchart"><div class="section"><div class="section-h"><h3>'+title+'</h3><b class="vhero num">'+esc(fmt(grand))+'</b></div>'+legend+
     '<svg viewBox="0 0 '+W+' '+H+'" class="vsvg" role="img" aria-label="'+esc(title+', by month, stacked by outcome')+'">'+g+'<line x1="'+L+'" x2="'+(W-R)+'" y1="'+(T+ph)+'" y2="'+(T+ph)+'" class="vbase"/>'+bars+'</svg>'+table+'</div></div>'}
 function viewReports(){
-  const L=loops().map(r=>({r,l:r.data}));
+  const L=myLoops().map(r=>({r,l:r.data}));
   const active=L.filter(x=>stageIdx(x.l)<3);
   const uc=L.filter(x=>stageIdx(x.l)===2);
   const month=todayIso().slice(0,7);
@@ -885,7 +916,7 @@ function viewReports(){
   const tf=ui.rtf||'ytd';const months=reportMonths(tf);const vol={},cnt={};
   L.forEach(x=>{const o=loopOutcome(x.r);if(!months.includes(o.m))return;vol[o.m]=vol[o.m]||{};cnt[o.m]=cnt[o.m]||{};vol[o.m][o.k]=(vol[o.m][o.k]||0)+(Number(x.l.details.price)||0);cnt[o.m][o.k]=(cnt[o.m][o.k]||0)+1});
   const tfLabel={ytd:'YTD','12m':'last 12 months',prev:String(new Date().getFullYear()-1)}[tf];
-  return '<div class="wrap">'+pageHead('Reports','Live numbers across every loop. They update as your team works.','<label class="nt-range"><select data-c="rep-tf" aria-label="Time frame">'+[['ytd','Year to date'],['12m','Last 12 months'],['prev','Last year']].map(o=>'<option value="'+o[0]+'"'+(tf===o[0]?' selected':'')+'>'+o[1]+'</option>').join('')+'</select></label>')+
+  return '<div class="wrap">'+pageHead('Reports','<span class="prof-sub">'+esc(curProfile().name)+'</span> Live numbers that update as your team works.','<label class="nt-range"><select data-c="rep-tf" aria-label="Time frame">'+[['ytd','Year to date'],['12m','Last 12 months'],['prev','Last year']].map(o=>'<option value="'+o[0]+'"'+(tf===o[0]?' selected':'')+'>'+o[1]+'</option>').join('')+'</select></label>')+
     '<div class="report-grid charts">'+stackChart('sales','Total Sales '+tfLabel,months,vol,v=>money(v)||'$0',moneyShort)+stackChart('loops','Loops '+tfLabel,months,cnt,v=>String(v),v=>String(Math.round(v*10)/10))+'</div>'+
     '<div class="kpis">'+kpi(active.length,'Active loops')+kpi(moneyShort(ucVol),'Under contract volume',uc.length+' loops')+kpi(closedMonth.length,'Closed this month')+kpi(awaiting.length,'Docs out for signature')+kpi(reviewQ.length,'Waiting for review')+kpi(overdue.length,'Overdue tasks')+'</div>'+
     '<div class="report-grid"><div class="panel"><div class="section"><div class="section-h"><h3>Pipeline by stage</h3></div>'+bars(statusRows,maxC,r=>r.c+(r.v?' · '+moneyShort(r.v):''))+'</div></div>'+
@@ -910,7 +941,7 @@ function notifItems(){
 }
 function viewNotifications(){
   const days=ui.nrange||7;const cut=days==='all'?0:Date.now()-days*DAY;let items=notifItems().filter(n=>n.at>=cut);
-  const lf=ui.nloop&&getR(ui.nloop);if(lf)items=items.filter(n=>n.loop===ui.nloop);
+  const lf=ui.nloop&&getR(ui.nloop);if(lf)items=items.filter(n=>n.loop===ui.nloop);{const p=curProfile();items=items.filter(n=>!n.loop||!getR(n.loop)||inProfile(getR(n.loop),p))}
   const unread=items.filter(n=>n.unread).length;
   const row=n=>{const l=n.loop&&getR(n.loop);const nm=memberName(n.who);return '<div class="nt-row'+(n.unread?' unread':'')+'" data-a="nt-read" data-id="'+esc(n.id)+'"><span class="nt-dot" aria-hidden="true"></span>'+ava(nm,40)+
     '<div class="nt-main"><div class="nt-text">'+n.html+'</div><div class="small muted">'+fmtWhen(n.at)+'</div></div>'+(l?'<a class="nt-loop" href="#loop-'+l.id+'">'+I('loops','sm')+'<span>'+esc(l.data.address||l.data.name)+'</span></a>':'')+'</div>'};
@@ -1071,7 +1102,7 @@ function render(){
   else if(r.name==='team')main=viewTeam();
   const a=document.activeElement;const aid=a&&a.id;const pos=aid&&a.selectionStart;const open=[...document.querySelectorAll('details[open]')].map(d=>d.dataset.k);
   app.innerHTML=header(r)+'<main>'+main+'</main>';
-  {const old=document.getElementById('drawer-root');if(old)old.parentNode.removeChild(old);if(r.name==='loops'&&ui.ldrawer){const d=document.createElement('div');d.id='drawer-root';d.innerHTML=filterDrawer(loops().map(x=>({r:x,l:x.data})));document.body.appendChild(d)}}
+  {const old=document.getElementById('drawer-root');if(old)old.parentNode.removeChild(old);if(r.name==='loops'&&ui.ldrawer){const d=document.createElement('div');d.id='drawer-root';d.innerHTML=filterDrawer();document.body.appendChild(d)}}
   if(aid&&!ui.modal){const el=document.getElementById(aid);if(el&&el.tagName==='INPUT'&&!['checkbox','file','date'].includes(el.type)){el.focus();try{if(pos!=null)el.setSelectionRange(pos,pos)}catch(e){}}}
   if(ui.modal&&ui.modal.type==='doc'&&!document.querySelector('#modal-root input:focus'))renderModal();
 }
@@ -1120,6 +1151,10 @@ const A={
   'nt-loop-clear':()=>{ui.nloop=null;render()},
   'nt-all-read':()=>{setSeen();kind('notification').filter(n=>(n.data.to||[]).includes(ME.email)&&!(n.data.readBy||[]).includes(ME.email)).forEach(n=>mutate(n.id,d=>{d.readBy=(d.readBy||[]).concat(ME.email)},false));render();toast('All caught up');SND.play('pop')},
   'pop-close-nav':()=>{ui.pop=null},
+  'prof-switch':el=>{const id=el.dataset.k;const p=profileList().find(x=>x.id===id);if(!p)return;const was=curProfile();ui.profile=id;try{localStorage.setItem('ekey-profile-'+ME.email,id)}catch(e){}ui.pop=null;ui.lf='all';ui.nloop=null;
+    if(was.id!==id){logAct('profile','switched to the "'+p.name+'" profile',null,null);SND.play('live');toast(p.grp==='mine'?'Back to your own loops':'Now working as '+p.name)}
+    const rt=route().name;if(rt==='loop'||rt==='new-loop'){location.hash='loops';return}render()},
+  'prof-del':el=>{const r=getR(el.dataset.id);if(!r)return;const n=loops().filter(x=>x.data.profile===r.id).length;confirmBox('Remove profile','Remove the "'+r.data.name+'" profile?'+(n?' Its '+n+' loop'+(n>1?'s':'')+' stay in the team view, where an admin can move them to another profile.':''),'Remove',async()=>{await removeRec(r.id,'removed the "'+r.data.name+'" profile');if(ui.profile===r.id)ui.profile=null;render()})},
   'loops-dir':()=>{ui.ldir=ui.ldir==='asc'?'desc':'asc';render()},
   'lf-open':()=>{ui.ldrawer=true;render();setTimeout(()=>{const d=document.querySelector('.drawer');if(d)d.focus&&d.querySelector('button,input').focus()},30)},
   'lf-close':()=>{ui.ldrawer=false;render()},
@@ -1318,6 +1353,10 @@ const C={
   'loops-q':el=>{ui.lq=el.value;render()},
   'loops-sort':el=>{ui.ls=el.value;render()},
   'rep-tf':el=>{ui.rtf=el.value;render()},
+  'loop-profile':el=>{const r=getR(el.dataset.id);const old=loopProfile(r),nv=el.value;if(old===nv)return;mutate(r.id,d=>{d.profile=nv},{action:'profile',summary:'moved "'+r.data.name+'" from the "'+profileName(old)+'" profile to "'+profileName(nv)+'"'});toast('Moved to '+profileName(nv));SND.play('drop')},
+  'prof-access':el=>{const r=getR(el.dataset.id);const e=lc(el.dataset.email);const on=el.checked;mutate(r.id,d=>{const a=(d.access||[]).map(lc).filter(x=>x!==e);if(on)a.push(e);d.access=a},{action:'profile',summary:(on?'gave ':'removed ')+memberName(e)+(on?' access to':' from')+' the "'+r.data.name+'" profile'})},
+  'prof-name':el=>{const r=getR(el.dataset.id);const v=el.value.trim();if(!v||v===r.data.name)return;const old=r.data.name;mutate(r.id,d=>{d.name=v},{action:'profile',summary:'renamed profile "'+old+'" to "'+v+'"'})},
+  'prof-title':el=>{const r=getR(el.dataset.id);const v=el.value.trim();mutate(r.id,d=>{d.title=v},false)},
   'nt-range':el=>{ui.nrange=el.value==='all'?'all':Number(el.value);render()},
   'lf-type':el=>{const a=ui.lfx.types;const k=el.dataset.k;ui.lfx.types=el.checked?a.concat(k):a.filter(x=>x!==k);render()},
   'lf-stage':el=>{const a=ui.lfx.stages;const k=el.dataset.k;ui.lfx.stages=el.checked?a.concat(k):a.filter(x=>x!==k);render()},
@@ -1405,6 +1444,8 @@ const F={
     if(f.dataset.provider)await saveProvider(f.dataset.provider,id);
     if(f.dataset.loop){const r=getR(f.dataset.loop);await mutate(r.id,d=>{d.people.push({id:rid('p'),pid:id,role:data.role||'Other'})},{action:'people',summary:'added '+data.name+' as '+(data.role||'Other')+' to "'+r.data.name+'"'})}
   },
+  'add-profile':async(f,data)=>{const name=(data.name||'').trim();if(!name)return;const access=MEMBERS.filter(m=>f.querySelector('[name="acc-'+lc(m.email)+'"]')&&f.querySelector('[name="acc-'+lc(m.email)+'"]').checked).map(m=>lc(m.email));
+    await create('profile',{name,title:(data.title||'').trim()||'Agent',access},'created the "'+name+'" profile'+(access.length?' for '+access.map(memberName).join(', '):''),'profile');f.reset();toast('Profile "'+name+'" added. It is in the profile menu at the top.');SND.play('success')},
   'prompt':(f,data)=>{const m=ui.modal;const v=(data.v||'').trim();if(!v&&!m.options)return;ui.modal=null;renderModal();m.then(v,Object.fromEntries(new FormData(f).entries()))},
   'tpl-add-folder':(f,data)=>tplMut(f.dataset.id,t=>{t.folders.push({id:rid('f'),name:data.name.trim(),workflow:'',docs:[]})},'added folder "'+data.name.trim()+'" to'),
   'tl-add-item':(f,data)=>{const r=getR(f.dataset.id);mutate(r.id,d=>{d.items.push({id:rid('ti'),title:data.title.trim(),offset:Number(data.offset)||0});d.items.sort((a,b)=>a.offset-b.offset)},{action:'template',summary:'added "'+data.title.trim()+'" to task list "'+r.data.name+'"'})},
